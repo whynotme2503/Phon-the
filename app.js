@@ -3,8 +3,8 @@ const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const zh=(s,cls='')=>`<span lang="zh-Hant" class="zh ${cls}">${esc(s).replace(/\n/g,'<br>')}</span>`;
 const HZ=/[㐀-鿿]/;
-const zhDef=(s,cls='')=>`<span lang="zh-Hant" class="zh ${cls}">${Array.from(s).map((c,i,a)=>c==='\n'?'<br>':!HZ.test(c)?esc(c):`<span class="hz" data-a="def" data-t="${esc(a.slice(i,i+4).join(''))}">${esc(c)}</span>`).join('')}</span>`;
-function lookupWord(t){for(let n=Math.min(4,t.length);n>=1;n--){const w=t.slice(0,n);if(DICT.has(w))return Object.assign({w},DICT.get(w))}return null}
+const zhDef=(s,cls='')=>`<span lang="zh-Hant" class="zh ${cls}">${Array.from(s).map((c,i,a)=>c==='\n'?'<br>':!HZ.test(c)?esc(c):`<span class="hz" data-a="def" data-t="${esc(a.slice(i,i+5).join(''))}">${esc(c)}</span>`).join('')}</span>`;
+function lookupWord(t){for(let n=Math.min(5,t.length);n>=1;n--){const w=t.slice(0,n);if(DICT.has(w))return Object.assign({w},DICT.get(w))}return null}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
 const isoOf=d=>new Date(d*864e5).toISOString().slice(0,10);
@@ -25,6 +25,7 @@ LISTEN.forEach((x,i)=>x.id='l'+i);READ.forEach((x,i)=>x.id='r'+i);GAPS.forEach((
 const DICT=new Map();
 WORDS.forEach(w=>w[0].split('/').forEach(v=>{if(!DICT.has(v))DICT.set(v,{py:w[2],vi:w[3]})}));
 READ.forEach(x=>(x.voc||[]).forEach(([w,py,vi])=>{if(!DICT.has(w))DICT.set(w,{py,vi})}));
+LISTEN.forEach(x=>(x.voc||[]).forEach(([w,py,vi])=>{if(!DICT.has(w))DICT.set(w,{py,vi})}));
 
 /* ===== Trạng thái, lưu trữ ===== */
 const AKEY='tocfl-tai-khoan',ADMKEY='tocfl-quan-tri';
@@ -329,7 +330,7 @@ function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=k
    <div class="row">${st.done>st.ok?`<button class="btn sm" data-a="redo" data-arg="${kind+d}">Làm lại ${st.done-st.ok} câu sai</button>`:''}<button class="btn sm ghost" data-a="close">Quay lại</button></div>${L?voiceBar()+'<p id="tts-msg" class="warn" hidden></p>':''}</header>`;
   if(L)return head+items.map((x,n)=>{const all=x.qs.every((_,i)=>S.q[x.id+'-'+i+'p']!=null),open=all||ui.shown[x.id];return `<section class="card item"><div class="row between"><h2>${n+1}. ${zh(x.t||(x.qs.length>1?'段落':'對話'))}${x.src?' <span class="chip mid">giọng thật</span>':''}</h2><button class="btn sm" data-a="play" data-id="${x.id}">Nghe</button></div>
    ${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,!!x.src&&!x.sq,lv)).join('')}
-   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
+   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>${vocBlock(x.voc)}`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
   return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv,ex],i)=>qBlock(x.id,i,q,o,true,lv,ex)).join('')}</section>`).join('')}
 
 /* ===== Thi thử Band A ===== */
