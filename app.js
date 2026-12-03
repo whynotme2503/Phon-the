@@ -251,13 +251,13 @@ function vUnitList(ui_){const u=UNITS[ui_],rows=[];
   <section class="card"><div class="scroll"><table><thead><tr><th>Từ</th><th>Phiên âm</th><th>Nghĩa</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`}
 /* Phiên kiểm tra từ. mode: unit (học đơn vị), review (ôn đến hạn), retest (vòng 2), drill (nghe từ chọn chữ) */
 function startWT(ids,title,mode,u,extra){if(!ids.length){toast('Không còn từ nào cần làm ở mục này.');return}
-  sub=Object.assign({type:'wt',q:ids.slice(),i:0,title,mode,u,first:{},ok:0,n:0,ans:null,total:ids.length},extra||{});nextW();render();scrollTo(0,0);if(mode==='drill')sayW()}
+  sub=Object.assign({type:'wt',q:ids.slice(),i:0,title,mode,u,first:{},need:{},ok:0,n:0,ans:null,total:ids.length},extra||{});nextW();render();scrollTo(0,0);if(mode==='drill')sayW()}
 function nextW(){const s=sub;s.ans=null;if(s.i>=s.q.length)return;const i=s.q[s.i],w=WORDS[i],pool=UNITS[s.u!=null?s.u:unitOf(i)],f=s.mode==='drill'?0:3,seen=new Set([w[f]]),o=[i];let g=0;
   while(o.length<4&&g++<300){const j=pool.a+Math.floor(Math.random()*(pool.z-pool.a));if(!seen.has(WORDS[j][f])&&WORDS[j][0]!==w[0]){seen.add(WORDS[j][f]);o.push(j)}}s.opts=shuffle(o)}
 function sayW(){const s=sub;if(s&&s.type==='wt'&&s.i<s.q.length)speak([{t:WORDS[s.q[s.i]][0].split('/')[0].replace(/[（(].*?[)）]/g,''),s:'n'}]).then(ok=>{if(!ok)toast(noVoiceMsg)})}
 function vWT(){const s=sub;
   if(s.i>=s.q.length){const p=pct(s.ok,s.n);
-    return `<header class="head"><p class="eyebrow">${esc(s.title)}</p><h1>Đúng ngay lần đầu ${s.ok}/${s.n} từ (${p}%)</h1><p class="lead">${s.mode==='drill'?(p>=80?'Đạt mốc 80%. Việc này đã được đánh dấu hoàn thành.':'Chưa tới 80%. Làm lại để hoàn thành việc này.'):s.mode==='retest'?(p>=90?'Đạt mốc 90%. Đơn vị này đã vững.':'Chưa tới 90%. Các từ sai đã vào danh sách ôn, hãy ôn rồi kiểm tra lại.'):'Các từ sai lúc đầu đã được hỏi lại đến khi đúng, và sẽ quay lại vào ngày mai để chắc là bạn nhớ.'}</p><div class="row"><button class="btn" data-a="close">Quay lại</button></div></header>`}
+    return `<header class="head"><p class="eyebrow">${esc(s.title)}</p><h1>Đúng ngay lần đầu ${s.ok}/${s.n} từ (${p}%)</h1><p class="lead">${s.mode==='drill'?(p>=80?'Đạt mốc 80%. Việc này đã được đánh dấu hoàn thành.':'Chưa tới 80%. Làm lại để hoàn thành việc này.'):s.mode==='retest'?(p>=90?'Đạt mốc 90%. Đơn vị này đã vững.':'Chưa tới 90%. Các từ sai đã vào danh sách ôn, hãy ôn rồi kiểm tra lại.'):'Từ nào sai lúc đầu đã được hỏi lại ít nhất 2 lần đúng liên tiếp mới thôi, và vẫn sẽ quay lại vào ngày mai để chắc là bạn nhớ.'}</p><div class="row"><button class="btn" data-a="close">Quay lại</button></div></header>`}
   const i=s.q[s.i],w=WORDS[i],dr=s.mode==='drill',a=s.ans;
   return `<div class="study"><p class="eyebrow">${esc(s.title)} · còn ${s.q.length-s.i} từ · đúng lần đầu ${s.ok}/${s.n}</p>
    <div class="fc static">${dr?(a==null?`<p class="muted">Nghe rồi chọn đúng từ</p><button class="btn" data-a="wsay">Nghe lại</button>`:`<div class="face word" lang="zh-Hant">${esc(showW(w))}</div>`):`<div class="face word" lang="zh-Hant">${esc(showW(w))}</div>`}
@@ -309,10 +309,12 @@ function vVocab(){const k=VOCABC.filter(c=>isKnown(c.id)).length,f=ui.vq.trim().
 /* ===== Bài nghe, bài đọc của từng ngày ===== */
 function voiceBar(){return `<div class="row voice"><label class="fld inl" for="rate">Tốc độ<select id="rate" data-c="rate">${[.7,.85,1,1.15,1.3].map(r=>`<option value="${r}" ${S.rate==r?'selected':''}>${r}×</option>`).join('')}</select></label><button class="btn ghost sm" data-a="stop">Dừng đọc</button></div>`}
 const LVN=['','dễ','vừa','khó'];
-function qBlock(id,qi,q,opts,showQ,lv){const key=id+'-'+qi,o=ord(key,opts.length),p=S.q[key+'p'],chipLv=lv?` <span class="chip lv${lv}">${LVN[lv]}</span>`:'';
+function qBlock(id,qi,q,opts,showQ,lv,ex){const key=id+'-'+qi,o=ord(key,opts.length),p=S.q[key+'p'],chipLv=lv?` <span class="chip lv${lv}">${LVN[lv]}</span>`:'';
   return `<div class="q" id="q-${key}">${showQ||p!=null?`<p class="qt">${zh(q)}${chipLv}</p>`:`<p class="qt muted">Nghe câu hỏi rồi chọn${chipLv}</p>`}
-   <div class="opts">${o.map((oi,n)=>`<button class="opt ${p!=null?(oi===0?'right':oi===p?'wrong':''):''}" data-a="ans" data-k="${key}" data-o="${oi}" ${p!=null?'disabled':''}><b>${LET[n]}</b> ${zh(opts[oi])}</button>`).join('')}</div></div>`}
-function passage(x){const g=ui.gloss[x.id];return `<div class="${x.k==='g'?'sign':'pass'}">${x.x.split('\n').map(p=>`<p>${zh(p)}</p>${g?`<p class="gloss" lang="zh-Hans">${esc(toSimp(p))}</p>`:''}`).join('')}</div><button class="link" data-a="gloss" data-id="${x.id}">${g?'Ẩn bản Giản thể':'Hiện bản Giản thể để đối chiếu'}</button>`}
+   <div class="opts">${o.map((oi,n)=>`<button class="opt ${p!=null?(oi===0?'right':oi===p?'wrong':''):''}" data-a="ans" data-k="${key}" data-o="${oi}" ${p!=null?'disabled':''}><b>${LET[n]}</b> ${zh(opts[oi])}</button>`).join('')}</div>
+   ${p!=null&&ex?`<p class="expl">${esc(ex)}</p>`:''}</div>`}
+function passage(x){const g=ui.gloss[x.id];return `<div class="${x.k==='g'?'sign':'pass'}">${x.x.split('\n').map(p=>`<p>${zh(p)}</p>${g?`<p class="gloss" lang="zh-Hans">${esc(toSimp(p))}</p>`:''}`).join('')}</div><button class="link" data-a="gloss" data-id="${x.id}">${g?'Ẩn bản Giản thể':'Hiện bản Giản thể để đối chiếu'}</button>${vocBlock(x.voc)}`}
+function vocBlock(v){return v&&v.length?`<div class="voc"><p class="muted small"><b>Từ ít gặp trong bài:</b> ${v.map(([w,p,m])=>`<span lang="zh-Hant">${esc(w)}</span> (${esc(p)}) ${esc(m)}`).join(' · ')}</p></div>`:''}
 function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=kind==='l';
   const head=`<header class="head"><p class="eyebrow">Ngày ${d} · ${L?'nghe':'đọc'} theo dạng đề</p><h1>${L?'Bài nghe':'Bài đọc'} ngày ${d}</h1>
    <p class="lead">${L?'Bấm Nghe, chọn đáp án rồi mới mở lời thoại. Câu hỏi được đọc sau đoạn hội thoại, giống trong phòng thi.':'Đọc bằng chữ Phồn trước. Chỉ mở bản Giản thể sau khi đã chọn đáp án.'}</p>
@@ -321,7 +323,7 @@ function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=k
   if(L)return head+items.map((x,n)=>{const all=x.qs.every((_,i)=>S.q[x.id+'-'+i+'p']!=null),open=all||ui.shown[x.id];return `<section class="card item"><div class="row between"><h2>${n+1}. ${zh(x.t||(x.qs.length>1?'段落':'對話'))}${x.src?' <span class="chip mid">giọng thật</span>':''}</h2><button class="btn sm" data-a="play" data-id="${x.id}">Nghe</button></div>
    ${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,!!x.src&&!x.sq,lv)).join('')}
    ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>`:open?`<div class="script">${x.l.map(l=>`<p>${zh(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
-  return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,true,lv)).join('')}</section>`).join('')}
+  return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv,ex],i)=>qBlock(x.id,i,q,o,true,lv,ex)).join('')}</section>`).join('')}
 
 /* ===== Thi thử Band A ===== */
 const PARTS_L=[['看圖回答','Nhìn hình, nghe câu hỏi và ba đáp án'],['問答理解','Nghe một câu, chọn câu đáp phù hợp'],['對話理解（圖片）','Nghe hội thoại, chọn hình'],['對話理解（文字）','Nghe hội thoại, chọn câu']];
@@ -498,14 +500,14 @@ const ACT={
  day(el){ui.day=+el.dataset.d;render()},
  wt(el){const k=+el.dataset.arg,u=UNITS[k],ids=[];for(let i=u.a;i<u.z;i++){const r=wr(i);if(!r||r[0]<1)ids.push(i)}
    if(!ids.length){ui.unit=k;location.hash='tu-vung';render();toast('Bạn đã nắm hết từ của đơn vị này. Đây là danh sách để xem lại.');return}startWT(ids,u.t,'unit',k)},
- wreview(){startWT(shuffle(dueWords()).slice(0,100),'Ôn từ đến hạn','review',null)},
+ wreview(){startWT(shuffle(dueWords()).slice(0,300),'Ôn từ đến hạn','review',null)},
  retest(el){const k=+el.dataset.arg,u=UNITS[k];startWT(shuffle([...Array(u.z-u.a).keys()].map(i=>i+u.a)),'Vòng 2 · '+u.t,'retest',k)},
  drill(el){const d=+el.dataset.arg,x=DAYS[d-1],u=UNITS[x.u];startWT(shuffle([...Array(u.z-u.a).keys()].map(i=>i+u.a)).slice(0,30),'Nghe từ, chọn chữ · ngày '+d,'drill',x.u,{day:d})},
  ulist(el){ui.unit=el.dataset.arg===''?null:+el.dataset.arg;if(sub)sub=null;if(route()!=='tu-vung')location.hash='tu-vung';render();scrollTo(0,0)},
  wsay(){sayW()},
  wpick(el){const s=sub;if(!s||s.type!=='wt'||s.ans!=null)return;const cur=s.q[s.i],j=+el.dataset.j,ok=j===cur;
    if(s.first[cur]===undefined){s.first[cur]=ok;s.n++;if(ok)s.ok++}
-   if(s.mode!=='drill'){gradeW(cur,ok);if(!ok)s.q.push(cur)}
+   if(s.mode!=='drill'){gradeW(cur,ok);if(!ok){s.need[cur]=2;s.q.push(cur)}else if(s.need[cur]>1){s.need[cur]--;s.q.push(cur)}}
    s.ans=j;render();if(ok)setTimeout(()=>{if(sub===s&&s.ans===j&&s.q[s.i]===cur)ACT.wnext()},s.mode==='drill'?900:600)},
  wnext(){const s=sub;if(!s||s.type!=='wt'||s.ans==null)return;s.i++;nextW();
    if(s.i>=s.q.length){const p=pct(s.ok,s.n);const uid=s.u!=null?UNITS[s.u].id:null;if(s.mode==='retest'){S.rt[uid]=p;save()}if(s.mode==='drill'){S.dr[uid]=Math.max(p,S.dr[uid]||0);save()}}

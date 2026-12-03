@@ -110,6 +110,8 @@ td.big,.big{font-family:var(--han-d);font-size:1.6rem;line-height:1.2}
 .three .opt{justify-content:center}
 .script,.pass{background:var(--bg);border-radius:8px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
 .pass{font-size:1.05rem}.gloss{color:var(--muted);font-size:.95em;border-left:3px solid var(--line);padding-left:10px}
+.expl{background:var(--bg);border-left:3px solid var(--good);border-radius:6px;padding:8px 12px;font-size:.9em;margin-top:4px}
+.voc{margin-top:4px}
 .sign{border:2px solid var(--ink);border-radius:6px;padding:14px 18px;align-self:flex-start;font-weight:500;background:var(--surface);margin-top:12px}
 .bank{margin:0;padding-left:28px;display:grid;gap:4px}
 .pic{font-size:3rem;text-align:center;background:var(--bg);border-radius:12px;padding:24px 12px;line-height:1.3}
