@@ -126,6 +126,12 @@ td.big,.big{font-family:var(--han-d);font-size:1.6rem;line-height:1.2}
 .warn{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:10px 14px;font-size:.92rem}
 .voice{gap:16px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;max-width:min(92vw,520px);font-size:.92rem;z-index:10}
+.hz{cursor:pointer;border-radius:3px}.hz:hover,.hz:active{background:var(--good-soft)}
+#def{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--surface);border:1px solid var(--line);box-shadow:0 4px 18px rgba(0,0,0,.18);padding:14px 18px;border-radius:12px;max-width:min(92vw,420px);z-index:11}
+#def .def-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+#def .def-w{font-size:1.4rem}
+#def .def-py{color:var(--muted)}
+#def .def-vi{margin:6px 0 10px}
 [hidden]{display:none!important}
 @media (max-width:820px){
   .app{grid-template-columns:minmax(0,1fr)}

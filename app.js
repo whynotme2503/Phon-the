@@ -2,6 +2,9 @@
 const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const zh=(s,cls='')=>`<span lang="zh-Hant" class="zh ${cls}">${esc(s).replace(/\n/g,'<br>')}</span>`;
+const HZ=/[㐀-鿿]/;
+const zhDef=(s,cls='')=>`<span lang="zh-Hant" class="zh ${cls}">${Array.from(s).map((c,i,a)=>c==='\n'?'<br>':!HZ.test(c)?esc(c):`<span class="hz" data-a="def" data-t="${esc(a.slice(i,i+4).join(''))}">${esc(c)}</span>`).join('')}</span>`;
+function lookupWord(t){for(let n=Math.min(4,t.length);n>=1;n--){const w=t.slice(0,n);if(DICT.has(w))return Object.assign({w},DICT.get(w))}return null}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
 const isoOf=d=>new Date(d*864e5).toISOString().slice(0,10);
@@ -18,6 +21,10 @@ const MULTIC=MULTI.map(([s,r])=>({id:'m'+s,k:'m',f:s,list:r.split(';').map(x=>x.
 const VOCABC=VOCAB.split('\n').map(l=>{const [cn,tw,vi]=l.split('|');return{id:'w'+tw,k:'w',f:tw,bk:cn,vi}});
 const PRONL=PRON.split('\n').map(l=>l.split('|'));
 LISTEN.forEach((x,i)=>x.id='l'+i);READ.forEach((x,i)=>x.id='r'+i);GAPS.forEach((x,i)=>x.id='g'+i);
+/* ===== Từ điển tra nhanh khi bấm vào chữ (WORDS + từ phụ trong voc của bài đọc) ===== */
+const DICT=new Map();
+WORDS.forEach(w=>w[0].split('/').forEach(v=>{if(!DICT.has(v))DICT.set(v,{py:w[2],vi:w[3]})}));
+READ.forEach(x=>(x.voc||[]).forEach(([w,py,vi])=>{if(!DICT.has(w))DICT.set(w,{py,vi})}));
 
 /* ===== Trạng thái, lưu trữ ===== */
 const AKEY='tocfl-tai-khoan',ADMKEY='tocfl-quan-tri';
@@ -187,7 +194,7 @@ const NAV=[['hom-nay','Hôm nay'],['lo-trinh','Lộ trình'],['tu-vung','Từ v�
 /* Mục Quản trị chỉ hiện sau khi đã nhập đúng mật khẩu quản trị một lần trên máy này */
 const navShown=()=>NAV.filter(([h])=>h!=='quan-tri'||localStorage.getItem(ADMKEY));
 let sub=null;      /* phiên học thẻ, trắc nghiệm hoặc bài thi đang mở */
-let ui={day:null,unit:null,gloss:{},shown:{},vq:''};
+let ui={day:null,unit:null,gloss:{},shown:{},vq:'',def:null};
 const ORD={};const ord=(k,n)=>ORD[k]||(ORD[k]=shuffle([...Array(n).keys()]));
 const route=()=>{const h=location.hash.slice(1);return NAV.some(n=>n[0]===h)?h:'hom-nay'};
 function render(){const r=route();
@@ -310,10 +317,10 @@ function vVocab(){const k=VOCABC.filter(c=>isKnown(c.id)).length,f=ui.vq.trim().
 function voiceBar(){return `<div class="row voice"><label class="fld inl" for="rate">Tốc độ<select id="rate" data-c="rate">${[.7,.85,1,1.15,1.3].map(r=>`<option value="${r}" ${S.rate==r?'selected':''}>${r}×</option>`).join('')}</select></label><button class="btn ghost sm" data-a="stop">Dừng đọc</button></div>`}
 const LVN=['','dễ','vừa','khó'];
 function qBlock(id,qi,q,opts,showQ,lv,ex){const key=id+'-'+qi,o=ord(key,opts.length),p=S.q[key+'p'],chipLv=lv?` <span class="chip lv${lv}">${LVN[lv]}</span>`:'';
-  return `<div class="q" id="q-${key}">${showQ||p!=null?`<p class="qt">${zh(q)}${chipLv}</p>`:`<p class="qt muted">Nghe câu hỏi rồi chọn${chipLv}</p>`}
+  return `<div class="q" id="q-${key}">${showQ||p!=null?`<p class="qt">${zhDef(q)}${chipLv}</p>`:`<p class="qt muted">Nghe câu hỏi rồi chọn${chipLv}</p>`}
    <div class="opts">${o.map((oi,n)=>`<button class="opt ${p!=null?(oi===0?'right':oi===p?'wrong':''):''}" data-a="ans" data-k="${key}" data-o="${oi}" ${p!=null?'disabled':''}><b>${LET[n]}</b> ${zh(opts[oi])}</button>`).join('')}</div>
    ${p!=null&&ex?`<p class="expl">${esc(ex)}</p>`:''}</div>`}
-function passage(x){const g=ui.gloss[x.id];return `<div class="${x.k==='g'?'sign':'pass'}">${x.x.split('\n').map(p=>`<p>${zh(p)}</p>${g?`<p class="gloss" lang="zh-Hans">${esc(toSimp(p))}</p>`:''}`).join('')}</div><button class="link" data-a="gloss" data-id="${x.id}">${g?'Ẩn bản Giản thể':'Hiện bản Giản thể để đối chiếu'}</button>${vocBlock(x.voc)}`}
+function passage(x){const g=ui.gloss[x.id];return `<div class="${x.k==='g'?'sign':'pass'}">${x.x.split('\n').map(p=>`<p>${zhDef(p)}</p>${g?`<p class="gloss" lang="zh-Hans">${esc(toSimp(p))}</p>`:''}`).join('')}</div><button class="link" data-a="gloss" data-id="${x.id}">${g?'Ẩn bản Giản thể':'Hiện bản Giản thể để đối chiếu'}</button>${vocBlock(x.voc)}`}
 function vocBlock(v){return v&&v.length?`<div class="voc"><p class="muted small"><b>Từ ít gặp trong bài:</b> ${v.map(([w,p,m])=>`<span lang="zh-Hant">${esc(w)}</span> (${esc(p)}) ${esc(m)}`).join(' · ')}</p></div>`:''}
 function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=kind==='l';
   const head=`<header class="head"><p class="eyebrow">Ngày ${d} · ${L?'nghe':'đọc'} theo dạng đề</p><h1>${L?'Bài nghe':'Bài đọc'} ngày ${d}</h1>
@@ -322,7 +329,7 @@ function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=k
    <div class="row">${st.done>st.ok?`<button class="btn sm" data-a="redo" data-arg="${kind+d}">Làm lại ${st.done-st.ok} câu sai</button>`:''}<button class="btn sm ghost" data-a="close">Quay lại</button></div>${L?voiceBar()+'<p id="tts-msg" class="warn" hidden></p>':''}</header>`;
   if(L)return head+items.map((x,n)=>{const all=x.qs.every((_,i)=>S.q[x.id+'-'+i+'p']!=null),open=all||ui.shown[x.id];return `<section class="card item"><div class="row between"><h2>${n+1}. ${zh(x.t||(x.qs.length>1?'段落':'對話'))}${x.src?' <span class="chip mid">giọng thật</span>':''}</h2><button class="btn sm" data-a="play" data-id="${x.id}">Nghe</button></div>
    ${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,!!x.src&&!x.sq,lv)).join('')}
-   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>`:open?`<div class="script">${x.l.map(l=>`<p>${zh(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
+   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
   return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv,ex],i)=>qBlock(x.id,i,q,o,true,lv,ex)).join('')}</section>`).join('')}
 
 /* ===== Thi thử Band A ===== */
@@ -534,6 +541,8 @@ const ACT={
    const ok=await speak(L);if(!ok){const m=$('#tts-msg');if(m){m.hidden=false;m.textContent=noVoiceMsg}}},
  show(el){ui.shown[el.dataset.id]=1;render()},
  gloss(el){ui.gloss[el.dataset.id]=!ui.gloss[el.dataset.id];render()},
+ def(el){const r=lookupWord(el.dataset.t);ui.def=r?{w:r.w,py:r.py,vi:r.vi}:{w:el.dataset.t[0],py:'',vi:'Chưa có trong từ điển.'};renderDef()},
+ defclose(){ui.def=null;renderDef()},
  ans(el){const k=el.dataset.k;S.q[k+'p']=+el.dataset.o;save();const y=scrollY;render();scrollTo(0,y)},
  mock(){sub=buildMock();render();scrollTo(0,0)},
  async mtest(){const ok=await speak([{t:'歡迎參加華語文能力測驗。',s:'n'},{t:'你好，今天天氣很好。',s:'f'},{t:'是啊，我們出去走走吧。',s:'m'}]);const m=$('#tts-msg');if(m&&!ok){m.hidden=false;m.textContent=noVoiceMsg}},
@@ -578,6 +587,8 @@ const ACT={
 };
 const admText=()=>adm.created.map(a=>`${a.name?a.name+' — ':''}mã ${a.code} · mật khẩu ${a.pw}`).join('\n');
 function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,6000)}
+function renderDef(){const el=$('#def');if(!el)return;const d=ui.def;if(!d){el.hidden=true;return}
+  el.innerHTML=`<div class="def-row"><b lang="zh-Hant" class="def-w">${esc(d.w)}</b>${d.py?`<span class="def-py">${esc(d.py)}</span>`:''}</div><p class="def-vi">${esc(d.vi)}</p><button class="btn ghost sm" data-a="defclose">Đóng</button>`;el.hidden=false}
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||!el.dataset.a||el.disabled)return;if(el.tagName==='INPUT')return;const f=ACT[el.dataset.a];if(f)f(el)});
 document.addEventListener('change',e=>{const el=e.target;if(el.dataset.a==='task')return ACT.task(el);const c=el.dataset.c;if(!c||c==='vq')return;
   if(c==='aud'){const fs=[...el.files];if(!fs.length)return;const msg=t=>{const m=$('#aud-msg');if(m)m.textContent=t};msg('Đang đọc file, đừng tắt trang…');
