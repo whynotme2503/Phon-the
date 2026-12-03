@@ -330,7 +330,7 @@ function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=k
    <div class="row">${st.done>st.ok?`<button class="btn sm" data-a="redo" data-arg="${kind+d}">Làm lại ${st.done-st.ok} câu sai</button>`:''}<button class="btn sm ghost" data-a="close">Quay lại</button></div>${L?voiceBar()+'<p id="tts-msg" class="warn" hidden></p>':''}</header>`;
   if(L)return head+items.map((x,n)=>{const all=x.qs.every((_,i)=>S.q[x.id+'-'+i+'p']!=null),open=all||ui.shown[x.id];return `<section class="card item"><div class="row between"><h2>${n+1}. ${zh(x.t||(x.qs.length>1?'段落':'對話'))}${x.src?' <span class="chip mid">giọng thật</span>':''}</h2><button class="btn sm" data-a="play" data-id="${x.id}">Nghe</button></div>
    ${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,!!x.src&&!x.sq,lv)).join('')}
-   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>${vocBlock(x.voc)}`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
+   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p><button class="btn sm ghost" data-a="playfull" data-id="${x.id}">Nghe trọn bài khóa</button>${vocBlock(x.voc)}`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
   return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv,ex],i)=>qBlock(x.id,i,q,o,true,lv,ex)).join('')}</section>`).join('')}
 
 /* ===== Thi thử Band A ===== */
@@ -536,6 +536,8 @@ const ACT={
  stop(){stopSpeak()},
  export(){const blob=new Blob([JSON.stringify(S)],{type:'application/json'}),u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download='hoc-phon-tien-do-'+isoOf(today())+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Đã tạo file sao lưu. Xem trong thư mục tải về.')},
  async install(){if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice}catch(e){}installEvt=null;showInstall()},
+ async playfull(el){const x=LISTEN.find(i=>i.id===el.dataset.id);
+   const ok=await playTrack({src:x.src,bk:x.bk,t0:0,t1:0});if(!ok)toast('Chưa có file nghe của sách trên thiết bị này. Vào trang Hôm nay, mục File nghe của sách, để nạp.')},
  async play(el){const x=LISTEN.find(i=>i.id===el.dataset.id);
    if(x.src){const ok=await playTrack(x);if(!ok)toast('Chưa có file nghe của sách trên thiết bị này. Vào trang Hôm nay, mục File nghe của sách, để nạp.');return}
    stopTrack();const L=parseLines(x.l);x.qs.forEach(([q],i)=>L.push({t:(x.qs.length>1?`第${'一二三'[i]}題，`:'問題：')+q,s:'n'}));
