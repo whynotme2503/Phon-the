@@ -2,13 +2,13 @@
 
 Web ôn thi TOCFL chữ Phồn thể, đi từ Band A lên B rồi C.
 
-## Lộ trình hoạt động thế nào
+## Học theo sách, theo tốc độ của mình
 
-- Mỗi ngày một đơn vị khoảng 300 từ, theo thứ tự của bảng từ TOCFL chính thức từ cấp thấp lên cấp cao. Ngày 1 và 2 đi theo từng bài của sách 來學華語 quyển 1 và quyển 2.
-- Mỗi ngày có 4 việc: kiểm tra từ, nghe từ chọn chữ, bài nghe theo dạng đề, bài đọc theo dạng đề.
-- Web tự chấm và tự đánh dấu hoàn thành: từ vựng cần nắm 95%, bài nghe và bài đọc cần đúng 80%.
+- Không còn lịch theo ngày và không có hạn chót. Nội dung chia theo **Sách → Chương → Bài**; người học tự chọn sách, chương, bài và học theo thứ tự nào cũng được. Trang **Tổng quan** gợi ý bài tiếp theo và nhớ bài mở gần nhất.
+- Band A: 來學華語 quyển 1–4 (40 bài). Band B: quyển 5–6 (21 bài). Phần còn lại của bảng từ TOCFL (入門/基礎, 進階/高階, 流利/精通) chia thành các "sách" bảng từ, mỗi phần khoảng 50 từ.
+- Mỗi bài sách có: chủ đề, danh sách từ (bấm vào từ để xem giải thích: nghĩa, từ loại, cách dùng, cụm từ hay đi kèm, ví dụ, câu thật trong bài nghe/đọc, phân tích chữ, từ dễ nhầm, mẹo nhớ), các điểm ngữ pháp (công thức, cách dùng, ví dụ có phân tích, lỗi thường gặp, so sánh cấu trúc gần nghĩa), bài nghe và bài đọc của bài đó.
+- Web tự chấm và tự đánh dấu hoàn thành như cũ: từ vựng cần nắm 95%, bài nghe và bài đọc cần đúng 80%, luyện tập đơn vị 80%, kiểm tra lại 90%.
 - Câu hỏi của quyển 4, 5, 6 và bài đọc Band B có nhãn độ khó: dễ, vừa, khó.
-- Sau khi đi hết 25 đơn vị là vòng 2: kiểm tra lại từng đơn vị (cần đúng ngay 90%) xen với các buổi làm đề.
 
 ## Mở web
 
@@ -19,10 +19,15 @@ Sau khoảng một phút, web chạy tại `https://whynotme2503.github.io/Phon-
 
 | File | Nội dung | Khi nào sửa |
 |---|---|---|
-| `days.js` | Bài nghe và bài đọc của từng ngày trong lộ trình | Sửa hằng ngày khi thêm bài |
+| `days.js` | Bài nghe và bài đọc (tham số "ngày" giờ chỉ dùng nội bộ để xếp bài vào đúng sách/bài) | Khi thêm bài |
+| `noidung.js`, `noidung-a.js`, `noidung-a2.js`, `noidung-b.js` | Chủ đề bài, ngữ pháp, giải thích từ trọng tâm, từ dễ nhầm của sách 1–6 (định dạng ghi ở đầu `noidung.js`) |
+| `noidung-tv1.js` … `noidung-tv6.js` | Ghi chú gọn (định dạng `TVS`) cho mọi từ còn lại của sách 1–6, mỗi dòng một từ | Khi thêm/sửa giải thích từ |
+| `noidung-c.js` | Band C: điểm ngữ pháp văn viết gắn vào phần bảng từ chứa hư từ đó, cùng ghi chú từ | Khi thêm/sửa giải thích Band C |
+| `noidung-doc-b.js` | Gắn bài đọc Band B vào từng bài sách 5–6 (trường `ls`) và thêm bài đọc mới cho bài còn thiếu (cờ `nw:1`) | Khi thêm bài đọc Band B |
+| `noidung-doc-c.js` | 9 bài đọc Band C do Claude biên soạn (cờ `cl:1`), mỗi đơn vị C1–C9 một bài, nằm ở phần luyện tập tổng hợp | Khi thêm bài đọc Band C | Khi thêm/sửa giải thích |
 | `data.js` | Bộ thẻ chữ Phồn, từ riêng Đài Loan, bài nghe đọc Band B và C, đề thi thử Band A | Khi thêm bài |
-| `words.js` | 7.517 từ của bảng từ TOCFL kèm nghĩa tiếng Việt, đã chia theo ngày. Tạo tự động | Không sửa tay |
-| `app.js` | Cách web hoạt động: lộ trình, thẻ nhớ, chấm điểm, giọng đọc | Khi muốn đổi tính năng |
+| `words.js` | 7.517 từ của bảng từ TOCFL kèm nghĩa tiếng Việt, đã chia theo sách/đơn vị. Tạo tự động | Không sửa tay |
+| `app.js` | Cách web hoạt động: sách/chương/bài, thẻ nhớ, chấm điểm, giọng đọc | Khi muốn đổi tính năng |
 | `style.css` | Màu sắc, cỡ chữ, bố cục | Khi muốn đổi giao diện |
 | `index.html` | Khung trang, tên web | Hiếm khi |
 | `t2s.js` | Bảng chữ Phồn → Giản, tạo tự động | Không cần sửa |
@@ -45,7 +50,7 @@ Sau khoảng một phút, web chạy tại `https://whynotme2503.github.io/Phon-
 - **Thêm chữ vào bộ thẻ** (`RAW_DECKS`): mỗi cặp gồm chữ Giản rồi chữ Phồn viết liền, các cặp cách nhau một dấu cách. Ví dụ: `爱愛 欢歡`.
 - **Thêm từ vựng Đài Loan** (`VOCAB`): mỗi dòng `Đại lục|Đài Loan|nghĩa`.
 - **Thêm bài nghe** (`LISTEN`): `{b:"B", l:["男：…","女：…"], qs:[["câu hỏi",["đúng","sai","sai","sai"]]]}`. `b` là band A, B hoặc C.
-- **Thêm bài đọc** (`READ`): `{b:"C", t:"tiêu đề", x:"nội dung", qs:[[…]]}`.
+- **Thêm bài đọc** (`READ`): `{b:"C", t:"tiêu đề", x:"nội dung", qs:[[…]]}`. Muốn bài nằm trong một bài sách cụ thể thì thêm `ls:"b5-2"` (khoá bài). Chỉ thêm vào cuối mảng.
 - **Thêm câu điền từ** (`GAPS`): `{b:"B", s:"câu có ＿＿", o:["đúng","sai","sai","sai"]}`.
 
 ## Tài khoản và đồng bộ
@@ -63,7 +68,7 @@ Tài khoản chỉ dùng để lưu tiến độ, không khoá nội dung: web t
 
 ## File nghe của sách
 
-Các bài nghe có nhãn "giọng thật" dùng file nghe của bộ sách 來學華語: bài khoá quyển 1 đến 6, cùng phần nghe hiểu của sách bài tập quyển 2, 3 và 4. Tổng cộng 111 track. Kho này không chứa các file đó. Mỗi thiết bị nạp một lần ở trang Hôm nay, mục File nghe của sách: chọn file zip gọn (111 track, đã cắt bớt phần đọc lại và nén nhẹ, khoảng 71 MB), hoặc chính các file zip gốc của sách. File được giữ trong trình duyệt của thiết bị đó, không gửi đi đâu.
+Các bài nghe có nhãn "giọng thật" dùng file nghe của bộ sách 來學華語: bài khoá quyển 1 đến 6, cùng phần nghe hiểu của sách bài tập quyển 2, 3 và 4. Tổng cộng 111 track. Kho này không chứa các file đó. Mỗi thiết bị nạp một lần ở trang Tổng quan, mục File nghe của sách: chọn file zip gọn (111 track, đã cắt bớt phần đọc lại và nén nhẹ, khoảng 71 MB), hoặc chính các file zip gốc của sách. File được giữ trong trình duyệt của thiết bị đó, không gửi đi đâu.
 
 Tên file trong gói gọn chính là mã track (`B5-L03-T.mp3`, `W4-L07-6.mp3`); tên gốc của sách (`B5-L03-1-Text.mp3`, `B4-L07-6-workbook Part IV.mp3`) cũng được nhận. File nào không khớp mã nào thì web bỏ qua.
 
@@ -78,7 +83,7 @@ App tự lấy bản mới mỗi khi mở lúc có mạng. Mất mạng thì dù
 
 ## Lưu ý
 
-- Tiến độ học lưu riêng trên từng thiết bị. Dùng mục **Sao lưu tiến độ** ở trang Hôm nay để tải file sao lưu và nhập sang máy khác.
+- Tiến độ học lưu riêng trên từng thiết bị. Dùng mục **Sao lưu tiến độ** ở trang Tổng quan để tải file sao lưu và nhập sang máy khác.
 - Giọng đọc dùng giọng tiếng Trung có sẵn của trình duyệt. Chrome và Edge trên máy tính cho kết quả tốt nhất.
 - Đề thi thử và các bài nghe đọc do Claude soạn theo khung đề chính thức, không phải đề của Ủy ban TOCFL.
 
@@ -87,3 +92,16 @@ App tự lấy bản mới mỗi khi mở lúc có mạng. Mất mạng thì dù
 - Bảng từ TOCFL bản 2023 của Ủy ban TOCFL (華測會), lấy qua kho [ivankra/tocfl](https://github.com/ivankra/tocfl).
 - Nghĩa tiếng Việt từ [CVDICT](https://github.com/ph0ngp/CVDICT) của Phong Phan, giấy phép [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Nghĩa được chọn tự động và rút gọn; phần dữ liệu này trong `words.js` cũng theo giấy phép CC BY-SA 4.0.
 - Band A đi theo bộ sách 來學華語 quyển 1 đến 4, Band B theo quyển 5 và 6 (Ủy ban Sự vụ Cộng đồng người Hoa hải ngoại). Web không chép lại bài khoá và không chứa file nghe của sách. Quyển 5 và 6 không có sách bài tập tiếng Việt nên phần bài tập đọc của Band B do Claude soạn mới theo khung đề TOCFL.
+
+## Rollback
+
+Trước lần nâng cấp 12/12/2026 (Sách → Chương → Bài), bản chạy thật được lưu ở tag và nhánh
+`backup-pre-v2-2026-12-12` (commit `98a2494`). Worker và D1 không đổi trong lần nâng cấp này, nên quay lại chỉ cần đưa mã web về bản đó:
+
+```
+git revert --no-edit <commit-nâng-cấp>      # an toàn, giữ lịch sử
+git push origin main
+```
+
+Hoặc, nếu cần khẩn cấp: `git checkout main && git reset --hard backup-pre-v2-2026-12-12 && git push --force-with-lease origin main`.
+Tiến độ học viên lưu ở D1 và trình duyệt, định dạng không đổi nên cả hai chiều đều đọc được.

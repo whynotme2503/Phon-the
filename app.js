@@ -53,7 +53,7 @@ function save(){S.t=Date.now();try{localStorage.setItem(dkey(),JSON.stringify(S)
 const api=(p,o={})=>fetch(API.replace(/\/+$/,'')+p,{...o,headers:{'content-type':'application/json',...(o.headers||{}),...(AU?{authorization:'Bearer '+AU.token}:{})}});
 function signOut(msg){AU=null;localStorage.removeItem(AKEY);loadLocal();setSync('off');if(!sub)render();if(msg)toast(msg)}
 async function push(){if(!AU||!API||writing||!dirty)return;writing=true;dirty=false;lastPush=Date.now();
-  try{const r=await api('/api/progress',{method:'PUT',body:JSON.stringify({json:JSON.stringify(S),t:S.t,words:knownWords(),days:DAYS.filter((_,k)=>dayDone(k)).length})});
+  try{const r=await api('/api/progress',{method:'PUT',body:JSON.stringify({json:JSON.stringify(S),t:S.t,words:knownWords(),days:lessonsDone()})});
     if(r.status===401){writing=false;return signOut('Phiên đăng nhập đã hết. Đăng nhập lại để đồng bộ tiếp.')}
     const d=await r.json();
     if(d.stale){writing=false;return pull(true)}
@@ -153,7 +153,8 @@ const knownWords=()=>{let n=0;for(const k in S.w)if(S.w[k][0]>=1)n++;return n};
 function gradeW(i,ok){const r=wr(i);const b=!r?(ok?3:0):ok?Math.min(r[0]+1,6):0;S.w[WID[i]]=[b,today()+IV[b]];save()}
 const showW=w=>w[0].replace(/\//g,' / ');
 
-/* ===== Lộ trình: mỗi ngày một đơn vị, xong hay chưa do web tự chấm ===== */
+/* ===== Bảng phân bổ cũ theo "ngày" — CHỈ dùng nội bộ để biết mỗi bài nghe/đọc thuộc đơn vị nào.
+   Giao diện không còn lộ trình theo ngày; người học tự chọn sách, chương, bài (xem phần Sách bên dưới). ===== */
 const DAYS=[];
 (()=>{const last={};UNITS.forEach((u,i)=>last[u.b]=i);
   UNITS.forEach((u,i)=>{DAYS.push({k:'unit',u:i,b:u.b});
@@ -170,91 +171,226 @@ const dayOfUnit=uid=>DAYS.findIndex(x=>x.k==='unit'&&UNITS[x.u].id===uid)+1;
     [LISTEN,READ,GAPS].forEach(arr=>arr.filter(x=>!x.d&&x.b===b).forEach(x=>{x.d=ds[n++%ds.length]}))});
   const oldA=LISTEN.filter(x=>!x.d&&x.b==='A');oldA.forEach((x,i)=>{x.d=2+Math.floor(i/2);x.t='對話理解'});
   READ.filter(x=>!x.d&&x.b==='A').forEach((x,i)=>{x.d=3+i})})();
-const setItems=(kind,d)=>kind==='l'?LISTEN.filter(x=>x.d===d):[...READ.filter(x=>x.d===d),...GAPS.filter(x=>x.d===d)];
+/* ===== Sách → chương → bài. Người học tự chọn, không có lịch, không ép tiến độ =====
+   Sách 1–4 là Band A, sách 5–6 là Band B (giữ nguyên phân band của bảng từ). Ba "sách" cuối là phần còn lại
+   của bảng từ TOCFL theo band, chia thành các phần khoảng 50 từ. */
+const UIX={};UNITS.forEach((u,i)=>UIX[u.id]=i);
+const BN=['','一','二','三','四','五','六'];
+const LESSONS={},BOOKS=[];
+(()=>{
+  for(let n=1;n<=6;n++){const us=UNITS.map((u,i)=>i).filter(i=>new RegExp('^k'+n).test(UNITS[i].id));const ls=[];
+    us.forEach(ui=>{const u=UNITS[ui];u.les.forEach(([a,z],j)=>{const no=j+(u.l0||1),k=`b${n}-${no}`;const L={k,book:'b'+n,no,u:ui,a:u.a+a,z:u.a+z,b:u.b,t:`Bài ${no}`,topic:(typeof LESSON_INFO!=='undefined'&&LESSON_INFO[k])||''};LESSONS[k]=L;ls.push(L)})});
+    const ch=us.length>1?us.map(ui=>({t:`Bài ${LESSONS[ls.find(l=>l.u===ui).k].no}–${ls.filter(l=>l.u===ui).slice(-1)[0].no}`,ls:ls.filter(l=>l.u===ui).map(l=>l.k),us:[ui]}))
+      :[{t:'Bài 1–5',ls:ls.slice(0,5).map(l=>l.k),us:[]},{t:`Bài 6–${ls.length}`,ls:ls.slice(5).map(l=>l.k),us:[]}];
+    ch.forEach((c,i)=>c.t=`Chương ${i+1} · ${c.t}`);
+    BOOKS.push({id:'b'+n,n,b:UNITS[us[0]].b,t:`來學華語 第${BN[n]}冊`,sub:`Sách ${n} · Band ${UNITS[us[0]].b}`,us,ch,ls:ls.map(l=>l.k)})}
+  [['A','tA','Bảng từ TOCFL bổ sung · Band A','入門級 và 基礎級: các từ chưa có trong sách 1–4'],['B','tB','Bảng từ TOCFL · Band B','進階級 và 高階級: các từ chưa có trong sách 5–6'],['C','tC','Bảng từ TOCFL · Band C','流利級']].forEach(([b,id,t,sub])=>{
+    const us=UNITS.map((u,i)=>i).filter(i=>UNITS[i].b===b&&UNITS[i].id[0]!=='k');const ch=[],all=[];
+    us.forEach((ui,ci)=>{const u=UNITS[ui],n=Math.max(1,Math.round((u.z-u.a)/50)),step=(u.z-u.a)/n,ls=[];
+      for(let j=0;j<n;j++){const a=u.a+Math.round(j*step),z=j===n-1?u.z:u.a+Math.round((j+1)*step),k=`${u.id}-${j+1}`;LESSONS[k]={k,book:id,no:j+1,u:ui,a,z,b,t:`Phần ${u.id.slice(1)}.${j+1}`,topic:`Từ ${WORDS[a][0].split('/')[0]} đến ${WORDS[z-1][0].split('/')[0]}`};ls.push(k);all.push(k)}
+      ch.push({t:us.length>1?`Chương ${ci+1} · phần ${u.id.slice(1)}/${us.length}`:'Chương 1',ls,us:[ui]})});
+    BOOKS.push({id,b,t,sub,us,ch,ls:all,list:1})})})();
+const BOOK=id=>BOOKS.find(b=>b.id===id);
+/* Mỗi bài nghe/đọc được gắn về một "nhà": một bài học (khi biết chắc thuộc bài nào: qua trường ls, mã track B5-L03, W3-L02… hoặc tiêu đề "Bài 3 ·")
+   hoặc phần luyện tập tổng hợp của đơn vị. ID câu hỏi (l12, r40…) giữ nguyên, nên tiến độ cũ không mất. */
+(()=>{const BKRE=/^[BW](\d)-L(\d\d)/;
+  [LISTEN,READ,GAPS].forEach(arr=>arr.forEach(x=>{let m;
+    if(x.ls&&LESSONS[x.ls])x.home=x.ls;
+    else if(x.src&&(m=BKRE.exec(x.src))&&LESSONS[`b${m[1]}-${+m[2]}`])x.home=`b${m[1]}-${+m[2]}`;
+    else if(x.d===1&&x.t&&(m=/^Bài (\d+)/.exec(x.t))&&LESSONS['b1-'+(+m[1])])x.home='b1-'+(+m[1]);
+    else{const dd=DAYS[x.d-1];x.home='u:'+(dd&&dd.u!=null?UNITS[dd.u].id:'')}}))})();
+const homeName=h=>h.startsWith('u:')?(()=>{const u=UNITS[UIX[h.slice(2)]];return u?'Luyện tập tổng hợp · '+u.t:'Luyện tập'})():(()=>{const L=LESSONS[h],B=BOOK(L.book);return `${B.t} · ${L.t}`})();
+const setItems=(kind,h)=>kind==='l'?LISTEN.filter(x=>x.home===h):[...READ.filter(x=>x.home===h),...GAPS.filter(x=>x.home===h)];
 /* Bài dùng file nghe của sách chỉ tính vào mốc hoàn thành khi thiết bị đã có file đó */
 const usable=x=>!x.src||ADB.keys.has(x.src);
-function setStat(kind,d){const ks=setItems(kind,d).filter(usable).flatMap(x=>(x.qs||[0]).map((_,i)=>x.id+'-'+i+'p'));const done=ks.filter(k=>S.q[k]!=null),ok=done.filter(k=>S.q[k]===0);
-  return{n:ks.length,done:done.length,ok:ok.length,pass:ks.length>0&&done.length===ks.length&&ok.length>=Math.ceil(ks.length*.8)}}
+function setStat(kind,h,old){const ks=setItems(kind,h).filter(usable).filter(x=>!old||!x.nw).flatMap(x=>(x.qs||[0]).map((_,i)=>x.id+'-'+i+'p'));const done=ks.filter(k=>S.q[k]!=null),ok=done.filter(k=>S.q[k]===0);
+  return{n:ks.length,nq:setItems(kind,h).reduce((a,x)=>a+(x.qs||[0]).length,0),done:done.length,ok:ok.length,pass:ks.length>0&&done.length===ks.length&&ok.length>=Math.ceil(ks.length*.8)}}
 const bestMock=()=>S.hist.filter(h=>h.k==='A').reduce((b,h)=>!b||Math.min(h.L,h.R)>Math.min(b.L,b.R)?h:b,null);
-function dayTitle(i){const x=DAYS[i];return x.k==='unit'?UNITS[x.u].t:x.k==='mock'?'Thi thử Band A':x.k==='exam'?`Làm đề mẫu chính thức Band ${x.b}`:`Vòng 2 · kiểm tra lại: ${UNITS[x.u].t}`}
-function dayTasks(i){const x=DAYS[i],d=i+1,T=[];
-  if(x.k==='unit'){const u=UNITS[x.u],s=unitStat(u);
-    T.push({x:`Từ vựng: kiểm tra ${s.n} từ`,done:s.known>=s.need,p:`${s.known}/${s.n} từ đã nắm, cần ${s.need}`,pc:pct(s.known,s.need),a:'wt',arg:x.u,btn:s.tested?'Làm tiếp':'Bắt đầu'});
-    const dr=S.dr[u.id];T.push({x:'Nghe từ, chọn chữ: 30 từ của hôm nay',done:dr>=80,p:dr==null?'Chưa làm, cần đúng từ 80%':`Lần gần nhất đúng ${dr}%, cần 80%`,pc:dr||0,a:'drill',arg:d,btn:dr==null?'Bắt đầu':'Làm lại'});
-    [['l','Nghe theo dạng đề'],['r','Đọc theo dạng đề']].forEach(([k,name])=>{const st=setStat(k,d);if(st.n)T.push({x:`${name}: ${st.n} câu`,done:st.pass,p:`Đã làm ${st.done}/${st.n}, đúng ${st.ok}, cần đúng ${Math.ceil(st.n*.8)}`,pc:pct(st.ok,Math.ceil(st.n*.8)),a:'set',arg:k+d,btn:st.done?'Làm tiếp':'Bắt đầu'})})}
-  else if(x.k==='mock'){const b=bestMock();T.push({x:'Thi thử Band A: 50 câu nghe, 50 câu đọc',done:!!b&&b.L>=38&&b.R>=38,p:b?`Kết quả tốt nhất: nghe ${b.L}/50, đọc ${b.R}/50. Cần mỗi phần từ 38`:'Chưa thi. Cần mỗi phần từ 38/50',pc:b?pct(Math.min(b.L,b.R),38):0,a:'mock',btn:b?'Thi lại':'Vào thi'})}
-  else if(x.k==='exam'){const e=S.ex[x.id]||{};const ok=e.L!=null&&e.R!=null;T.push({x:`Làm đề mẫu Band ${x.b} trên trang TOCFL, rồi nhập số câu đúng`,done:ok&&e.L>=35&&e.R>=35,p:ok?`Nghe ${e.L}/50, đọc ${e.R}/50. Cần mỗi phần từ 35`:'Chưa nhập điểm. Cần mỗi phần từ 35/50',pc:ok?pct(Math.min(e.L,e.R),35):0,exam:x.id})}
-  else{const r=S.rt[UNITS[x.u].id];T.push({x:`Kiểm tra lại cả ${UNITS[x.u].z-UNITS[x.u].a} từ, không học trước`,done:r>=90,p:r==null?'Chưa làm. Cần đúng ngay lần đầu từ 90%':`Lần gần nhất đúng ${r}%, cần 90%`,pc:r||0,a:'retest',arg:x.u,btn:r==null?'Bắt đầu':'Làm lại'})}
-  return T}
-const dayDone=i=>dayTasks(i).every(t=>t.done);
-const dayStarted=i=>dayTasks(i).some(t=>t.pc>0);
-const curIdx=()=>{for(let i=0;i<ND;i++)if(!dayDone(i))return i;return ND-1};
-const calDay=()=>today()-dayOf(S.start)+1;
+/* Tiêu chuẩn hoàn thành giữ như cũ: từ vựng nắm 95%, nghe và đọc đúng 80% */
+function rangeStat(a,z){let k=0,t=0;for(let i=a;i<z;i++){const r=wr(i);if(r){t++;if(r[0]>=1)k++}}return{n:z-a,known:k,tested:t,need:Math.ceil((z-a)*.95)}}
+function lessonStat(k){const L=LESSONS[k],v=rangeStat(L.a,L.z),l=setStat('l',k),r=setStat('r',k);
+  const vOk=v.known>=v.need,done=vOk&&(!l.n||l.pass)&&(!r.n||r.pass);
+  /* Bài đọc bổ sung sau (x.nw) làm bài đã hoàn thành trước đó chưa đạt lại. "was": đã đạt mốc với bộ câu cũ */
+  let was=false;if(!done&&vOk&&(!l.n||l.pass)&&READ.some(x=>x.nw&&x.home===k)){const ro=setStat('r',k,1);was=!ro.n||ro.pass}
+  const need=[];if(!vOk)need.push(`từ vựng: nắm thêm ${v.need-v.known} từ`);
+  [['bài nghe',l],['bài đọc',r]].forEach(([n,x])=>{if(!x.n||x.pass)return;const left=x.n-x.done,more=Math.max(0,Math.ceil(x.n*.8)-x.ok);
+    need.push(left?`${n}: còn ${left} câu chưa làm${more>left?`, cần đúng thêm ${more} câu`:''}`:`${n}: đúng ${x.ok}/${x.n}, cần ${Math.ceil(x.n*.8)} — làm lại các câu sai`)});
+  const parts=[pct(v.known,v.need)].concat(l.n?[pct(l.ok,Math.ceil(l.n*.8))]:[],r.n?[pct(r.ok,Math.ceil(r.n*.8))]:[]);
+  return{v,l,r,vOk,done,was,need,pc:Math.round(parts.reduce((s,p)=>s+Math.min(100,p),0)/parts.length),started:v.tested>0||l.done>0||r.done>0}}
+const lessonsDone=()=>Object.keys(LESSONS).filter(k=>lessonStat(k).done).length;
+function bookStat(B){let d=0,s=0;B.ls.forEach(k=>{const st=lessonStat(k);if(st.done)d++;else if(st.started)s++});const v=rangeStat(LESSONS[B.ls[0]].a,LESSONS[B.ls[B.ls.length-1]].z);return{n:B.ls.length,done:d,started:s,v}}
 /* ===== Điều hướng ===== */
-const NAV=[['hom-nay','Hôm nay'],['lo-trinh','Lộ trình'],['tu-vung','Từ vựng TOCFL'],['chu-phon','Chữ Phồn thể'],['dai-loan','Từ riêng Đài Loan'],['thi-thu','Thi thử'],['cam-nang','Cẩm nang kỳ thi'],['tai-khoan','Tài khoản'],['quan-tri','Quản trị']];
+const NAV=[['hom-nay','Tổng quan'],['sach','Học theo sách'],['ngu-phap','Ngữ pháp'],['tu-vung','Từ vựng TOCFL'],['on-tap','Ôn tập'],['chu-phon','Chữ Phồn thể'],['dai-loan','Từ riêng Đài Loan'],['thi-thu','Thi thử'],['cam-nang','Cẩm nang kỳ thi'],['tai-khoan','Tài khoản'],['quan-tri','Quản trị']];
 /* Mục Quản trị chỉ hiện sau khi đã nhập đúng mật khẩu quản trị một lần trên máy này */
 const navShown=()=>NAV.filter(([h])=>h!=='quan-tri'||localStorage.getItem(ADMKEY));
 let sub=null;      /* phiên học thẻ, trắc nghiệm hoặc bài thi đang mở */
-let ui={day:null,unit:null,gloss:{},shown:{},vq:'',def:null};
+let ui={unit:null,gloss:{},shown:{},vq:'',gq:'',def:null,wd:null,tab:{}};
 const ORD={};const ord=(k,n)=>ORD[k]||(ORD[k]=shuffle([...Array(n).keys()]));
-const route=()=>{const h=location.hash.slice(1);return NAV.some(n=>n[0]===h)?h:'hom-nay'};
+/* Đường dẫn: #sach, #sach/b5 (một cuốn), #bai/b5-3 (một bài). Đường dẫn cũ #lo-trinh chuyển sang #sach. */
+const routeArgs=()=>{const p=location.hash.slice(1).split('/').map(decodeURIComponent);if(p[0]==='lo-trinh')p[0]='sach';return p};
+const route=()=>{const h=routeArgs()[0];if(h==='bai'&&LESSONS[routeArgs()[1]])return 'bai';return NAV.some(n=>n[0]===h)?h:'hom-nay'};
+const navOf=r=>r==='bai'?'sach':r;
 function render(){const r=route();
   const dw=dueWords().length,dc=dueCards().length;
-  $('#nav').innerHTML=navShown().map(([h,t])=>{const n=h==='tu-vung'?dw:h==='chu-phon'?dc:0;return `<a href="#${h}" ${h===r?'aria-current="page"':''}>${t}${n?`<b>${n}</b>`:''}</a>`}).join('');
+  $('#nav').innerHTML=navShown().map(([h,t])=>{const n=h==='on-tap'?dw:h==='chu-phon'?dc:0;return `<a href="#${h}" ${h===navOf(r)?'aria-current="page"':''}>${t}${n?`<b>${n}</b>`:''}</a>`}).join('');
   const m=$('#main');
-  m.innerHTML=sub?({mock:vMock,quiz:vQuiz,study:vStudy,wt:vWT,set:vSet})[sub.type]():({'hom-nay':vToday,'lo-trinh':vPlan,'tu-vung':vUnits,'chu-phon':vChars,'dai-loan':vVocab,'thi-thu':vMockHome,'cam-nang':vGuide,'tai-khoan':vAccount,'quan-tri':vAdmin})[r]();
+  m.innerHTML=sub?({mock:vMock,quiz:vQuiz,study:vStudy,wt:vWT,set:vSet})[sub.type]():({'hom-nay':vToday,'sach':vBooks,'bai':vLesson,'ngu-phap':vGrammar,'tu-vung':vUnits,'on-tap':vReview,'chu-phon':vChars,'dai-loan':vVocab,'thi-thu':vMockHome,'cam-nang':vGuide,'tai-khoan':vAccount,'quan-tri':vAdmin})[r]();
+  if(!sub&&r==='ngu-phap'&&ui.gq)filterGram();
   setSync(syncState)}
-addEventListener('hashchange',()=>{if(sub&&sub.type==='mock'&&sub.stage!=='done'&&sub.stage!=='intro'){/* giữ bài thi */}else sub=null;ui.unit=null;stopSpeak();render();scrollTo(0,0)});
+addEventListener('hashchange',()=>{if(sub&&sub.type==='mock'&&sub.stage!=='done'&&sub.stage!=='intro'){/* giữ bài thi */}else sub=null;ui.unit=null;ui.wd=null;renderWD();stopSpeak();
+  if(route()==='bai'){const k=routeArgs()[1];if(S.last!==k){S.last=k;save()}}
+  render();scrollTo(0,0)});
 
-/* ===== Hôm nay ===== */
-const chip=t=>t.done?'<span class="chip ok">Hoàn thành</span>':t.pc>0?`<span class="chip mid">Đang làm ${Math.min(99,t.pc)}%</span>`:'<span class="chip">Chưa làm</span>';
-function taskList(i){return `<ul class="tasks">${dayTasks(i).map(t=>`<li class="${t.done?'done':''}"><div class="tk"><b>${esc(t.x)}</b><span class="muted small">${esc(t.p)}</span>${bar(Math.min(t.pc,100),100)}
-   ${t.exam?`<div class="row"><label class="fld inl" for="ex-${t.exam}-L">Nghe<input type="number" min="0" max="50" id="ex-${t.exam}-L" data-c="ex" data-id="${t.exam}" data-f="L" value="${(S.ex[t.exam]||{}).L??''}"></label><label class="fld inl" for="ex-${t.exam}-R">Đọc<input type="number" min="0" max="50" id="ex-${t.exam}-R" data-c="ex" data-id="${t.exam}" data-f="R" value="${(S.ex[t.exam]||{}).R??''}"></label><a href="#cam-nang">Lấy đề ở đâu</a></div>`:''}</div>
-   <div class="tkr">${chip(t)}${t.a?`<button class="btn sm ${t.done?'ghost':''}" data-a="${t.a}" data-arg="${t.arg??''}">${t.done?'Xem lại':t.btn}</button>`:''}</div></li>`).join('')}</ul>`}
-function vToday(){const i=curIdx(),x=DAYS[i],due=dueWords().length,kn=knownWords(),cal=calDay(),doneDays=DAYS.filter((_,k)=>dayDone(k)).length,gap=cal-(i+1);
-  return `<header class="head"><p class="eyebrow">Chặng ${x.k==='retest'?'vòng 2':'Band '+x.b} · ngày ${i+1} trên ${ND}</p><h1>${zh(dayTitle(i))}</h1>
-   <p class="lead">Web tự đánh dấu hoàn thành khi bạn đạt mốc của từng việc. Xong hết các việc của ngày thì ngày kế tiếp tự mở.</p>${bar(doneDays,ND)}</header>
+/* ===== Khung chung: danh sách việc có thanh tiến độ ===== */
+const chip=t=>t.done?'<span class="chip ok">Hoàn thành</span>':t.was?'<span class="chip mid" title="Đã từng hoàn thành, nay có bài đọc mới">Có bài mới</span>':t.pc>0?`<span class="chip mid">Đang học ${Math.min(99,t.pc)}%</span>`:'<span class="chip">Chưa học</span>';
+/* t.x là HTML đã an toàn (tự escape khi tạo), t.p là chữ thường */
+function taskList(T){return `<ul class="tasks">${T.map(t=>`<li class="${t.done?'done':''}"><div class="tk"><b>${t.x}</b><span class="muted small">${esc(t.p)}</span>${bar(Math.min(t.pc,100),100)}</div>
+   <div class="tkr">${chip(t)}${t.a?`<button class="btn sm ${t.done?'ghost':''}" data-a="${t.a}" data-arg="${esc(t.arg??'')}">${t.done?'Xem lại':t.btn}</button>`:''}</div></li>`).join('')}</ul>`}
+const setTask=(kd,name,h,st)=>({x:`${name}: ${st.nq} câu`,done:st.pass,p:st.n?`Đã làm ${st.done}/${st.n}, đúng ${st.ok}. Mốc hoàn thành: đúng ${Math.ceil(st.n*.8)} câu (80%).`:'Phần này dùng file nghe của sách mà thiết bị chưa có, nên chưa tính điểm. Vẫn làm thử được.',pc:st.n?pct(st.ok,Math.ceil(st.n*.8)):0,a:'set',arg:kd+'|'+h,btn:st.done?'Làm tiếp':'Bắt đầu'});
+function lessonTasks(k){const s=lessonStat(k),T=[];
+  T.push({x:`Từ vựng: ${s.v.n} từ`,done:s.vOk,p:`${s.v.known}/${s.v.n} từ đã nắm. Mốc hoàn thành: ${s.v.need} từ (95%).`,pc:pct(s.v.known,s.v.need),a:'lwt',arg:k,btn:s.v.tested?'Kiểm tra tiếp':'Kiểm tra từ'});
+  if(s.l.nq)T.push(setTask('l','Luyện nghe',k,s.l));
+  if(s.r.nq)T.push(setTask('r','Luyện đọc',k,s.r));
+  return T}
+function unitTasks(ui_){const u=UNITS[ui_],h='u:'+u.id,T=[];
+  const l=setStat('l',h),r=setStat('r',h);if(l.nq)T.push(setTask('l','Luyện nghe tổng hợp',h,l));if(r.nq)T.push(setTask('r','Luyện đọc tổng hợp',h,r));
+  const dr=S.dr[u.id];T.push({x:'Nghe từ, chọn chữ: 30 từ ngẫu nhiên',done:dr>=80,p:dr==null?'Chưa làm. Mốc: đúng từ 80%.':`Lần tốt nhất đúng ${dr}%. Mốc: 80%.`,pc:dr||0,a:'drill',arg:ui_,btn:dr==null?'Bắt đầu':'Làm lại'});
+  const rt=S.rt[u.id];T.push({x:`Kiểm tra lại toàn bộ ${u.z-u.a} từ, không học trước`,done:rt>=90,p:rt==null?'Nên làm khi đã học xong các bài. Mốc: đúng ngay lần đầu từ 90%.':`Lần gần nhất đúng ${rt}%. Mốc: 90%.`,pc:rt||0,a:'retest',arg:ui_,btn:rt==null?'Bắt đầu':'Làm lại'});
+  return T}
+const lessonName=k=>{const L=LESSONS[k];return `${L.t}${L.topic?' · '+L.topic:''}`};
+function nextLesson(){for(const B of BOOKS)for(const k of B.ls)if(!lessonStat(k).done)return k;return 'b1-1'}
+const weakWords=()=>{const a=[];for(const k in S.w)if(S.w[k][0]===0&&POS[k]!=null)a.push(POS[k]);return a};
+
+/* ===== Tổng quan ===== */
+function bookCard(B){const s=bookStat(B);return `<article class="card deck book"><p class="eyebrow">${esc(B.sub)}</p><h2>${B.list?esc(B.t):zh(B.t)}</h2>${bar(s.done,s.n)}
+  <p class="small">${s.done}/${s.n} bài hoàn thành${s.started?` · ${s.started} bài đang học`:''} · ${s.v.known}/${s.v.n} từ đã nắm</p><div class="row"><a class="btn sm" href="#sach/${B.id}">Mở ${B.list?'bảng từ':'sách'}</a></div></article>`}
+function vToday(){const kn=knownWords(),due=dueWords().length,weak=weakWords().length,ld=lessonsDone(),NL=Object.keys(LESSONS).length;
+  const last=S.last&&LESSONS[S.last]?S.last:null,k=last||nextLesson(),L=LESSONS[k],B=BOOK(L.book),st=lessonStat(k);
+  return `<header class="head"><p class="eyebrow">Học theo tốc độ của bạn</p><h1>${AU&&AU.name?'Chào '+esc(AU.name):'Tổng quan'}</h1>
+   <p class="lead">Chọn sách và bài bạn muốn học, theo thứ tự nào cũng được. Không có lịch và không có hạn chót. Mỗi bài tự đánh dấu hoàn thành khi bạn đạt mốc: nắm 95% từ vựng, đúng 80% bài nghe và bài đọc.</p></header>
+  <section class="card cont"><p class="eyebrow">${last?'Học tiếp':'Gợi ý bắt đầu'}</p><h2>${B.list?esc(B.t):zh(B.t)} · ${esc(lessonName(k))}</h2>${bar(st.pc,100)}
+   <p class="small muted">${st.done?'Bài này đã hoàn thành.':st.was?'Đã hoàn thành trước đây, nay có bài đọc mới bổ sung.':st.started?`Đã đạt ${st.pc}% các mốc của bài. Còn cần: ${esc(st.need.join(' · '))}.`:'Chưa bắt đầu.'}</p>
+   <div class="row"><a class="btn" href="#bai/${k}">${st.started?'Học tiếp bài này':'Vào bài'}</a><a class="btn ghost" href="#sach">Chọn bài khác</a></div></section>
   <section class="tiles">
    <div class="tile"><span class="num">${kn}<small>/${WORDS.length}</small></span><span class="lab">từ TOCFL đã nắm</span></div>
+   <div class="tile"><span class="num">${ld}<small>/${NL}</small></span><span class="lab">bài đã hoàn thành</span></div>
    <div class="tile ${due?'attn':''}"><span class="num">${due}</span><span class="lab">từ đến hạn ôn</span>${due?'<button class="btn sm" data-a="wreview">Ôn ngay</button>':''}</div>
-   <div class="tile"><span class="num">${doneDays}<small>/${ND}</small></span><span class="lab">ngày đã hoàn thành</span></div>
-   <div class="tile ${gap>0?'attn':''}"><span class="num">${gap>0?'−'+gap:gap<0?'+'+(-gap):'0'}</span><span class="lab">${gap>0?'ngày chậm so với lịch':gap<0?'ngày nhanh hơn lịch':'đúng lịch'}</span></div>
+   <div class="tile"><span class="num">${weak}</span><span class="lab">từ còn yếu</span>${weak?'<button class="btn sm ghost" data-a="weak">Ôn từ yếu</button>':''}</div>
   </section>
-  <section class="card"><h2>Việc của ngày ${i+1}</h2>${taskList(i)}</section>
-  ${x.k==='unit'&&UNITS[x.u].les?`<section class="card"><h2>Học kèm sách</h2><p>Hôm nay đi cùng ${zh(UNITS[x.u].t)}. Từ vựng được xếp theo đúng thứ tự bài 1 đến bài 10 của sách. Phần nghe có các bài "giọng thật" phát thẳng file nghe của sách: bài khoá của từng bài và các track nghe hiểu trong sách bài tập. Nên làm phần nghe trước khi mở sách đọc bài khoá, để đúng là nghe hiểu.</p></section>`:''}
+  ${['A','B','C'].map(b=>`<section><h2 class="sec">Band ${b}</h2><div class="decks">${BOOKS.filter(x=>x.b===b).map(bookCard).join('')}</div></section>`).join('')}
   <section class="card"><h2>File nghe của sách</h2><p>Các bài nghe có nhãn "giọng thật" dùng file nghe của bộ sách ${zh('來學華語')}. File nằm trên máy của bạn, web không chứa sẵn. Mỗi thiết bị nạp một lần: chọn file zip mình gửi (hoặc các file zip gốc của sách), web chỉ lấy track bài khoá và track nghe hiểu.</p>
    <p><b>${ADB.keys.size}</b> track đang có trên thiết bị này. <span id="aud-msg" class="muted"></span></p>
    <div class="row"><label class="btn sm" for="in-aud">Nạp file nghe<input type="file" id="in-aud" accept=".zip,.mp3,audio/mpeg,application/zip" multiple data-c="aud" hidden></label>${ADB.keys.size?'<button class="btn sm ghost" data-a="audclear">Xoá file nghe khỏi máy này</button>':''}</div></section>
-  <section class="card"><h2>Mốc thời gian</h2><div class="row">
-   <label class="fld" for="in-start">Ngày bắt đầu<input type="date" id="in-start" value="${esc(S.start)}" data-c="start"></label>
-   <label class="fld" for="in-exam">Ngày thi (nếu đã đăng ký)<input type="date" id="in-exam" value="${esc(S.exam)}" data-c="exam"></label></div>
-   <p class="muted small">${S.exam?`Còn ${Math.max(0,dayOf(S.exam)-today())} ngày đến kỳ thi. `:''}Lịch tính mỗi ngày một đơn vị kể từ ngày bắt đầu. Ô "chậm so với lịch" so ngày theo lịch với ngày bạn thật sự đã hoàn thành.</p></section>
-  <section class="card"><h2>Sao lưu tiến độ</h2><p>Tiến độ lưu riêng trên từng thiết bị. Tải file sao lưu về rồi nhập ở máy khác để học tiếp, hoặc giữ lại phòng khi xoá dữ liệu trình duyệt.</p>
+  <section class="card"><h2>Sao lưu tiến độ</h2><p>Tiến độ lưu trên thiết bị này${AU?' và đồng bộ theo tài khoản':''}. Tải file sao lưu về rồi nhập ở máy khác để học tiếp, hoặc giữ lại phòng khi xoá dữ liệu trình duyệt.</p>
    <div class="row"><button class="btn sm" data-a="export">Tải file sao lưu</button><label class="btn sm ghost" for="in-import">Nhập file sao lưu<input type="file" id="in-import" accept="application/json,.json" data-c="import" hidden></label></div>
    <p class="muted small">Nhập file sẽ thay toàn bộ tiến độ đang có trên thiết bị này.</p></section>`}
 
-/* ===== Lộ trình ===== */
-function vPlan(){const cur=curIdx(),sel=ui.day??cur;
-  const groups=[['Chặng A · Band A','Sách 來學華語 第一冊, rồi phần còn lại của bảng từ 入門級 và 基礎級. Kết thúc bằng bài thi thử Band A.',i=>DAYS[i].k!=='retest'&&DAYS[i].b==='A'&&i<UNITS.length+3],
-    ['Chặng B · Band B','Bảng từ 進階級 và 高階級, mỗi ngày khoảng 290 từ. Kết thúc bằng đề mẫu chính thức Band B.',i=>DAYS[i].k!=='retest'&&DAYS[i].b==='B'],
-    ['Chặng C · Band C','Bảng từ 流利級, mỗi ngày khoảng 310 từ. Kết thúc bằng đề mẫu chính thức Band C.',i=>DAYS[i].k!=='retest'&&DAYS[i].b==='C'&&i<UNITS.length+3],
-    ['Vòng 2 · kiểm tra lại và làm đề','Mỗi ngày kiểm tra lại một đơn vị từ mà không học trước, xen các buổi làm đề Band C.',i=>i>=UNITS.length+3]];
-  return `<header class="head"><h1>Lộ trình ${ND} ngày</h1><p class="lead">Quy tắc: mỗi ngày một đơn vị khoảng 300 từ, đi theo thứ tự của bảng từ TOCFL chính thức từ cấp thấp lên cấp cao. Một ngày chỉ tính là xong khi bạn qua được bài kiểm tra từ, bài nghe và bài đọc của ngày đó.</p></header>
-  ${groups.map(([t,note,f])=>{const idx=DAYS.map((_,i)=>i).filter(f);if(!idx.length)return'';return `<section class="card"><p class="eyebrow">Ngày ${idx[0]+1}–${idx[idx.length-1]+1}</p><h2>${zh(t)}</h2><p>${zh(note)}</p>
-   <div class="days">${idx.map(i=>`<button class="day ${i===cur?'now':''} ${i===sel?'sel':''} ${dayDone(i)?'full':dayStarted(i)?'part':''} ${DAYS[i].k==='mock'||DAYS[i].k==='exam'?'test':''}" data-a="day" data-d="${i}" aria-label="Ngày ${i+1}">${i+1}</button>`).join('')}</div>
-   ${idx.includes(sel)?`<div class="daybox"><h3>Ngày ${sel+1}${sel===cur?' (đang học)':''} · ${zh(dayTitle(sel))}</h3>${taskList(sel)}</div>`:''}</section>`}).join('')}
-  <p class="muted small">Ô tô đậm là ngày đã xong, ô tô nhạt là ngày đang làm dở, ô viền đậm là ngày làm đề. Bạn có thể bấm vào ngày bất kỳ để làm trước.</p>`}
+/* ===== Thư viện sách ===== */
+function vBooks(){const id=routeArgs()[1],B=id&&BOOK(id);if(B)return vBook(B);
+  return `<header class="head"><h1>Học theo sách</h1><p class="lead">Sáu cuốn ${zh('來學華語')} chia theo chương và bài. Mỗi bài có từ vựng kèm giải thích, ghi chú ngữ pháp, bài nghe và bài đọc. Phần từ của bảng TOCFL không có trong sách được gom thành các "bảng từ" theo band. Bạn tự chọn học bài nào trước cũng được.</p></header>
+  ${['A','B','C'].map(b=>`<section><h2 class="sec">Band ${b} · ${zh(['入門基礎級','進階高階級','流利精通級'][' ABC'.indexOf(b)-1])}</h2><div class="decks">${BOOKS.filter(x=>x.b===b).map(bookCard).join('')}</div></section>`).join('')}
+  <p class="muted small">Phân band giữ đúng như bảng từ TOCFL bản 2023: sách 1–4 thuộc Band A, sách 5–6 thuộc Band B. Band C hiện có từ vựng, ghi chú ngữ pháp văn viết và bài đọc do Claude biên soạn (không phải tài liệu chính thức).</p>`}
+function lessonRow(k){const s=lessonStat(k),L=LESSONS[k],g=(typeof GRAM!=='undefined'&&GRAM[k]||[]).length;
+  return `<a class="lesson ${s.done?'done':''}" href="#bai/${k}"><span class="ln">${esc(L.t)}</span><span class="lt">${esc(L.topic||'')}<small class="muted">${s.v.n} từ${g?` · ${g} điểm ngữ pháp`:''}${s.l.nq?` · ${s.l.nq} câu nghe`:''}${s.r.nq?` · ${s.r.nq} câu đọc`:''}</small></span><span class="lr">${chip(s)}</span></a>`}
+function vBook(B){const s=bookStat(B);
+  const practice=us=>us.map(ui_=>`<div class="daybox"><h3>Luyện tập tổng hợp và ôn cả phần · ${esc(UNITS[ui_].t)}</h3>${taskList(unitTasks(ui_))}</div>`).join('');
+  return `<header class="head"><p class="eyebrow"><a href="#sach">Học theo sách</a> · ${esc(B.sub)}</p><h1>${B.list?esc(B.t):zh(B.t)}</h1>
+   <p class="lead">${s.done}/${s.n} bài hoàn thành · ${s.v.known}/${s.v.n} từ đã nắm. Bấm vào bài bất kỳ để học.</p>${bar(s.done,s.n)}</header>
+  ${B.ch.map(c=>`<section class="card"><h2>${esc(c.t)}</h2><div class="lessons">${c.ls.map(lessonRow).join('')}</div>${practice(c.us)}</section>`).join('')}
+  ${B.ch.every(c=>!c.us.length)?`<section class="card"><h2>Cả cuốn sách</h2>${practice(B.us)}</section>`:''}`}
+
+/* ===== Một bài học ===== */
+const mix=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/[㐀-鿿][㐀-鿿，。！？、；：「」『』（）…～]*/g,m=>`<span lang="zh-Hant" class="zh">${m}</span>`);
+const paras=s=>String(s||'').split('\n').filter(Boolean).map(p=>`<p>${mix(p)}</p>`).join('');
+function gramBlock(g,open){return `<details class="gram" ${open?'open':''}><summary>${mix(g.t)}</summary><div class="gbody">
+  ${g.f?`<div class="formula">${mix(g.f)}</div>`:''}${paras(g.e)}
+  ${g.x&&g.x.length?`<h4>Ví dụ và phân tích</h4><ol class="exs">${g.x.map(([z,v,a])=>`<li><p>${zhDef(z)}</p><p class="vi">${esc(v)}</p>${a?`<p class="ana">${mix(a)}</p>`:''}</li>`).join('')}</ol>`:''}
+  ${g.m&&g.m.length?`<h4>Lỗi sai thường gặp</h4><ul class="errs">${g.m.map(([w,r,why])=>`<li><p><span class="bad-x">✗</span> ${zh(w)}</p><p><span class="ok-x">✓</span> ${zh(r)}</p><p class="ana">${mix(why)}</p></li>`).join('')}</ul>`:''}
+  ${g.c?`<h4>Phân biệt</h4>${paras(g.c)}`:''}</div></details>`}
+function confBlock(c){return `<details class="gram"><summary>${mix(c.t)}</summary><div class="gbody">${paras(c.e)}${c.x&&c.x.length?`<ol class="exs">${c.x.map(([z,v])=>`<li><p>${zhDef(z)}</p><p class="vi">${esc(v)}</p></li>`).join('')}</ol>`:''}</div></details>`}
+function vLesson(){const k=routeArgs()[1],L=LESSONS[k],B=BOOK(L.book),i=B.ls.indexOf(k),prev=B.ls[i-1],next=B.ls[i+1],s=lessonStat(k);
+  const tab=ui.tab[k]||'tv',gram=(typeof GRAM!=='undefined'&&GRAM[k])||[],conf=(typeof CONF!=='undefined'?CONF.filter(c=>c.ls===k):[]);
+  const words=[];for(let j=L.a;j<L.z;j++)words.push(j);
+  const keyw=words.filter(j=>{const n=noteOf(j);return n&&!n.s});
+  const T=[['tv',`Từ vựng (${words.length})`],['np',`Ngữ pháp (${gram.length})`],['lt',`Luyện tập (${s.l.nq+s.r.nq} câu)`]];
+  let body='';
+  if(tab==='tv')body=`<section class="card"><div class="row between"><h2>Từ vựng của bài</h2><div class="row"><button class="btn sm" data-a="lwt" data-arg="${k}">${s.v.tested?'Kiểm tra tiếp':'Kiểm tra từ'}</button><button class="btn sm ghost" data-a="lall" data-arg="${k}">Ôn lại cả bài</button><button class="btn sm ghost" data-a="ldrill" data-arg="${k}">Nghe từ, chọn chữ</button></div></div>
+     <p class="muted small">Bấm vào một từ để xem giải thích: nghĩa, cách dùng, ví dụ, phân tích chữ và các từ liên quan.${keyw.length?' Từ có dấu ★ là từ trọng tâm, có phần giải thích dài hơn.':''}</p>
+     ${keyw.length?`<h3>Từ trọng tâm</h3><div class="keyw">${keyw.map(j=>{const n=noteOf(j),w=WORDS[j];return `<button class="kw" data-a="word" data-i="${j}"><b lang="zh-Hant">${esc(showW(w))}</b><span class="muted small">${esc(w[2])}${n.p?' · '+esc(n.p):''}</span><span class="small">${esc(n.m||w[3])}</span></button>`}).join('')}</div>`:''}
+     <div class="scroll"><table class="wtab"><thead><tr><th>Từ</th><th>Phiên âm</th><th>Nghĩa</th><th></th></tr></thead><tbody>${words.map(j=>{const w=WORDS[j],r=wr(j);return `<tr><td><button class="wlink" data-a="word" data-i="${j}" lang="zh-Hant">${esc(showW(w))}${(n=>n&&!n.s)(noteOf(j))?' <span class="star">★</span>':''}</button></td><td>${esc(w[2])}</td><td>${esc(w[3])}</td><td>${!r?'':r[0]>=1?'<span class="chip ok">đã nắm</span>':'<span class="chip bad">còn yếu</span>'}</td></tr>`}).join('')}</tbody></table></div></section>
+    ${conf.length?`<section class="card"><h2>Phân biệt từ dễ nhầm</h2>${conf.map(confBlock).join('')}</section>`:''}`;
+  else if(tab==='np')body=gram.length?`<section class="card"><h2>Ngữ pháp trọng tâm</h2><p class="muted small">Các điểm ngữ pháp chọn theo từ vựng và nội dung của bài. Mỗi điểm có công thức, giải thích, ví dụ phân tích, lỗi hay gặp và phần phân biệt. Bấm vào chữ Hán trong ví dụ để tra nghĩa.</p>${gram.map((g,n)=>gramBlock(g,n===0)).join('')}</section>`
+    :`<section class="card"><h2>Ngữ pháp</h2><p>${B.list?'Phần bảng từ này chưa có điểm ngữ pháp riêng (Band C có một số điểm ngữ pháp văn viết gắn vào phần chứa hư từ tương ứng).':'Bài này chưa có ghi chú ngữ pháp riêng.'} Xem toàn bộ các điểm ngữ pháp ở mục <a href="#ngu-phap">Ngữ pháp</a>.</p></section>`;
+  else body=`<section class="card"><h2>Luyện tập</h2>${s.l.nq||s.r.nq?taskList(lessonTasks(k).slice(1)):`<p>Bài này chưa có bài nghe, bài đọc riêng. ${B.list?'':'Các bài luyện tổng hợp của sách nằm ở trang sách.'}</p>`}
+    <p class="muted small">Câu hỏi, đáp án do Claude soạn theo nội dung bài. Bài "giọng thật" phát file nghe của sách; lời thoại xem trong sách.</p><div class="row"><a class="btn sm ghost" href="#sach/${B.id}">Luyện tập tổng hợp của ${B.list?'bảng từ':'sách'}</a></div></section>`;
+  return `<header class="head"><p class="eyebrow"><a href="#sach/${B.id}">${B.list?esc(B.t):zh(B.t)}</a></p><h1>${esc(L.t)}${L.topic?` · ${mix(L.topic)}`:''}</h1>
+   <p class="lead">${s.done?'<span class="chip ok">Hoàn thành</span> Bạn đã đạt mọi mốc của bài này. Có thể ôn lại bất cứ lúc nào.':s.was?'<span class="chip mid">Có bài mới</span> Bạn đã hoàn thành bài này trước đây. Bài vừa được bổ sung bài đọc mới; làm xong và đúng 80% là bài hoàn thành lại. Kết quả cũ vẫn giữ nguyên.':'Học theo thứ tự gợi ý: xem từ vựng và ngữ pháp, kiểm tra từ, rồi làm bài nghe và bài đọc.'}</p>
+   ${!s.done&&s.need.length?`<p class="small need"><b>Còn cần:</b> ${esc(s.need.join(' · '))}</p>`:''}</header>
+  <section class="card">${taskList(lessonTasks(k))}</section>
+  <div class="tabs" role="tablist">${T.map(([t,n])=>`<button role="tab" aria-selected="${t===tab}" data-a="tab" data-k="${k}" data-t="${t}">${n}</button>`).join('')}</div>
+  ${body}
+  <nav class="row between pager">${prev?`<a class="btn ghost sm" href="#bai/${prev}">← ${esc(LESSONS[prev].t)}</a>`:'<span></span>'}${next?`<a class="btn ghost sm" href="#bai/${next}">${esc(LESSONS[next].t)} →</a>`:`<a class="btn ghost sm" href="#sach/${B.id}">Về trang sách</a>`}</nav>`}
+
+/* ===== Ngữ pháp: mọi điểm ngữ pháp theo sách ===== */
+/* Lọc điểm ngữ pháp ngay trên trang, không vẽ lại cả trang để ô tìm không mất con trỏ */
+function filterGram(){const f=ui.gq.trim().toLowerCase();document.querySelectorAll('#gall details.gram').forEach(d=>d.hidden=!!f&&!d.textContent.toLowerCase().includes(f));
+  document.querySelectorAll('#gall .gles,#gall>section').forEach(b=>b.hidden=!!f&&![...b.querySelectorAll('details.gram')].some(d=>!d.hidden))}
+function vGrammar(){const G=typeof GRAM!=='undefined'?GRAM:{},n=Object.values(G).reduce((s,a)=>s+a.length,0),cf=typeof CONF!=='undefined'?CONF:[];
+  return `<header class="head"><h1>Ngữ pháp</h1><p class="lead">${n} điểm ngữ pháp, xếp theo sách và bài. Mỗi điểm có công thức, giải thích, ví dụ phân tích từng câu, lỗi hay gặp và cách phân biệt với cấu trúc gần giống.</p>
+   <label class="fld" for="gq">Tìm điểm ngữ pháp<input id="gq" type="search" data-c="gq" value="${esc(ui.gq)}" placeholder="vd: 把, 了, so sánh, 以免"></label></header>
+  <div id="gall">${BOOKS.filter(B=>B.ls.some(k=>G[k]&&G[k].length)).map(B=>`<section class="card"><h2>${B.list?esc(B.t):zh(B.t)} <span class="muted small">${esc(B.sub)}</span></h2>
+   ${B.ls.filter(k=>G[k]&&G[k].length).map(k=>`<div class="gles"><h3><a href="#bai/${k}">${esc(lessonName(k))}</a></h3>${G[k].map(g=>gramBlock(g,false)).join('')}</div>`).join('')}</section>`).join('')}
+  ${cf.length?`<section class="card"><h2>Phân biệt từ dễ nhầm</h2>${cf.map(confBlock).join('')}</section>`:''}</div>`}
+
+/* ===== Ôn tập ===== */
+function vReview(){const due=dueWords().length,weak=weakWords().length,dc=dueCards().length;
+  return `<header class="head"><h1>Ôn tập</h1><p class="lead">Ôn khi bạn muốn: từ đến hạn theo lịch lặp lại ngắt quãng, từ còn yếu, và bài kiểm tra lại cả phần (trước đây là "vòng 2"). Không có bài nào bắt buộc theo ngày.</p></header>
+  <section class="tiles">
+   <div class="tile ${due?'attn':''}"><span class="num">${due}</span><span class="lab">từ đến hạn ôn</span>${due?'<button class="btn sm" data-a="wreview">Ôn ngay</button>':''}</div>
+   <div class="tile"><span class="num">${weak}</span><span class="lab">từ còn yếu (trả lời sai gần nhất)</span>${weak?'<button class="btn sm ghost" data-a="weak">Ôn từ yếu</button>':''}</div>
+   <div class="tile"><span class="num">${dc}</span><span class="lab">thẻ chữ Phồn đến hạn</span>${dc?'<button class="btn sm ghost" data-a="review">Ôn thẻ</button>':''}</div></section>
+  <section class="card"><h2>Cách tính lịch ôn</h2><p>Từ đúng ngay lần đầu vào hộp 3 và quay lại sau 4 ngày; sai thì về hộp 0 và phải đúng 2 lần liên tiếp trong buổi mới qua. Mỗi lần đúng tiếp, khoảng cách giãn ra: 1, 2, 4, 8, 16, 32 ngày. Bỏ vài ngày không sao: từ đến hạn chỉ dồn lại, không mất.</p></section>
+  ${BOOKS.map(B=>`<section class="card"><h2>${B.list?esc(B.t):zh(B.t)}</h2>${B.us.map(ui_=>`<div class="daybox"><h3>${esc(UNITS[ui_].t)}</h3>${taskList(unitTasks(ui_).filter(t=>t.a==='drill'||t.a==='retest'))}</div>`).join('')}</section>`).join('')}`}
+
+/* ===== Chi tiết một từ ===== */
+const LVL=['','入門級 · A1','基礎級 · A2','進階級 · B1','高階級 · B2','流利級 · C1'];
+const formsOf=w=>w[0].split('/').flatMap(v=>{const m=/^(.*)\((.*)\)(.*)$/.exec(v);return m?[m[1]+m[2]+m[3],m[1]+m[3]]:[v]}).filter(Boolean);
+const WIDX=new Map();WORDS.forEach((w,i)=>formsOf(w).forEach(f=>{if(!WIDX.has(f))WIDX.set(f,i)}));
+const noteOf=i=>{if(typeof VNOTE==='undefined')return null;for(const f of formsOf(WORDS[i]))if(VNOTE[f])return VNOTE[f];return null};
+let CTX=null;
+function ctxSentences(){if(CTX)return CTX;CTX=[];const add=(t,h)=>String(t).split(/(?<=[。！？])/).forEach(s=>{s=s.replace(/^(男|女)：/,'').trim();if(s.length>=4&&HZ.test(s))CTX.push([s,h])});
+  LISTEN.forEach(x=>(x.l||[]).forEach(l=>add(l,x.home)));READ.forEach(x=>{if(x.k!=='c')add(x.x,x.home)});GAPS.forEach(x=>add(x.s.replace(/＿+/,x.o[0]),x.home));return CTX}
+function renderWD(){const el=$('#wd');if(!el)return;if(ui.wd==null){el.hidden=true;el.innerHTML='';return}
+  const i=ui.wd,w=WORDS[i],f=formsOf(w),main=f[0],n=noteOf(i),r=wr(i),lv=+w[4]||0;
+  const ctx=ctxSentences().filter(([s])=>f.some(x=>s.includes(x))).sort((a,b)=>a[0].length-b[0].length).slice(0,4);
+  const chars=Array.from(main).filter(c=>HZ.test(c));
+  const rel=[];if(chars.length){for(let j=0;j<WORDS.length&&rel.length<40;j++){if(j===i)continue;const o=WORDS[j];if(+o[4]<=lv+1&&chars.some(c=>o[0].includes(c)))rel.push(j)}}
+  rel.sort((a,b)=>(+WORDS[a][4])-(+WORDS[b][4])||WORDS[a][0].length-WORDS[b][0].length);
+  const sec=(t,h)=>h?`<h3>${t}</h3>${h}`:'';
+  el.innerHTML=`<div class="wd-bg" data-a="wdclose"></div><div class="wd-box" role="dialog" aria-modal="true" aria-label="Chi tiết từ ${esc(main)}">
+   <div class="row between"><div><span class="wd-w" lang="zh-Hant">${esc(showW(w))}</span>${w[1]!==w[0]?` <span lang="zh-Hans" class="zh muted">Giản: ${esc(w[1])}</span>`:''}</div><button class="btn ghost sm" data-a="wdclose">Đóng <kbd>Esc</kbd></button></div>
+   <p class="wd-py">${esc(w[2])} ${lv?`<span class="chip">${LVL[lv]}</span>`:''} ${n&&n.p?`<span class="chip mid">${esc(n.p)}</span>`:''} ${!r?'':r[0]>=1?'<span class="chip ok">đã nắm</span>':'<span class="chip bad">còn yếu</span>'}</p>
+   <div class="row"><button class="btn sm ghost" data-a="say" data-t="${esc(main.replace(/[（(].*?[)）]/g,''))}">Nghe đọc</button></div>
+   ${sec('Nghĩa',`<p>${esc(n&&n.m?n.m:w[3])}</p>${n&&n.m&&n.m!==w[3]?`<p class="muted small">Từ điển CVDICT: ${esc(w[3])}</p>`:''}`)}
+   ${n?sec('Cách dùng',paras(n.u))+sec('Cụm từ thường đi kèm',n.c?`<p class="colloc">${n.c.split('|').map(x=>`<span>${mix(x.trim())}</span>`).join('')}</p>`:'')
+     +sec('Ví dụ',n.x&&n.x.length?`<ol class="exs">${n.x.map(([z,v])=>`<li><p>${zhDef(z)}</p><p class="vi">${esc(v)}</p></li>`).join('')}</ol>`:'')
+     +sec('Phân biệt với từ dễ nhầm',paras(n.d))+sec('Mẹo ghi nhớ',paras(n.k)):''}
+   ${chars.length>1?sec('Phân tích từng chữ',`<ul class="chars">${chars.map(c=>{const d=DICT.get(c);return `<li><b lang="zh-Hant" class="zh">${c}</b>${T2S[c]?` <span lang="zh-Hans" class="muted">(${T2S[c]})</span>`:''} ${d?`<span class="muted">${esc(d.py)}</span> ${esc(d.vi)}`:''}</li>`}).join('')}</ul>${n&&n.k?'':'<p class="muted small">Ghép nghĩa từng chữ để nhớ nghĩa cả từ: đây là cách nhớ từ Hán nhanh nhất cho người Việt.</p>'}`):''}
+   ${sec('Gặp trong bài học',ctx.length?`<ul class="ctx">${ctx.map(([s,h])=>`<li><p>${zhDef(s)}</p><p class="muted small">${h&&!h.startsWith('u:')&&LESSONS[h]?`<a href="#bai/${h}">${esc(homeName(h))}</a>`:esc(homeName(h||''))}</p></li>`).join('')}</ul>`:'')}
+   ${sec('Từ liên quan',rel.length?`<div class="rel">${rel.slice(0,10).map(j=>`<button class="kw sm" data-a="word" data-i="${j}"><b lang="zh-Hant">${esc(WORDS[j][0].split('/')[0])}</b><span class="small muted">${esc(WORDS[j][3].split(';')[0])}</span></button>`).join('')}</div>`:'')}
+   <p class="muted small">Nghĩa gốc lấy từ từ điển mở CVDICT. ${n?'Phần cách dùng, ví dụ, phân biệt do Claude soạn cho người học Việt.':'Câu ví dụ lấy từ các bài nghe, bài đọc trong web.'}</p></div>`;
+  el.hidden=false;const b=el.querySelector('.wd-box');if(b){b.scrollTop=0;b.querySelector('button')?.focus()}}
 
 /* ===== Từ vựng ===== */
 function vUnits(){if(ui.unit!=null)return vUnitList(ui.unit);const due=dueWords().length;
   return `<header class="head"><h1>Từ vựng TOCFL</h1><p class="lead">${WORDS.length} từ của bảng từ chính thức, chia thành ${UNITS.length} đơn vị. Bài kiểm tra cho bạn xem từ bằng chữ Phồn và chọn nghĩa. Từ nào đúng ngay lần đầu được tính là đã nắm, từ nào sai sẽ quay lại cho đến khi đúng.</p>
    ${due?`<button class="btn" data-a="wreview">Ôn ${due} từ đến hạn</button>`:''}</header>
-  <section class="decks">${UNITS.map((u,i)=>{const s=unitStat(u),day=DAYS.findIndex(x=>x.k==='unit'&&x.u===i)+1;return `<article class="card deck"><p class="eyebrow">Ngày ${day} · Band ${u.b}</p><h2>${zh(u.t)}</h2>${bar(s.known,s.n)}<p class="small">${s.known}/${s.n} từ đã nắm${s.tested-s.known?`, ${s.tested-s.known} từ còn yếu`:''} ${s.known>=s.need?'<span class="chip ok">Hoàn thành</span>':''}</p>
+  <section class="decks">${UNITS.map((u,i)=>{const s=unitStat(u);return `<article class="card deck"><p class="eyebrow">Band ${u.b} · ${s.n} từ</p><h2>${zh(u.t)}</h2>${bar(s.known,s.n)}<p class="small">${s.known}/${s.n} từ đã nắm${s.tested-s.known?`, ${s.tested-s.known} từ còn yếu`:''} ${s.known>=s.need?'<span class="chip ok">Hoàn thành</span>':''}</p>
    <div class="row"><button class="btn sm" data-a="wt" data-arg="${i}">${s.tested?'Kiểm tra tiếp':'Kiểm tra'}</button><button class="btn sm ghost" data-a="ulist" data-arg="${i}">Xem danh sách</button></div></article>`}).join('')}</section>
   <p class="muted small">Bảng từ: TOCFL bản 2023. Nghĩa tiếng Việt lấy tự động từ từ điển mở CVDICT nên đôi chỗ chưa sát nghĩa dùng trong đề.</p>`}
 function vUnitList(ui_){const u=UNITS[ui_],rows=[];
   for(let i=u.a;i<u.z;i++){const le=u.les&&u.les.findIndex(r=>r[0]===i-u.a);if(u.les&&le>=0)rows.push(`<tr><th colspan="4">Bài ${le+(u.l0||1)}</th></tr>`);const w=WORDS[i],r=wr(i);
-    rows.push(`<tr><td>${zh(showW(w),'b')}</td><td>${esc(w[2])}</td><td>${esc(w[3])}</td><td>${!r?'':r[0]>=1?'<span class="chip ok">đã nắm</span>':'<span class="chip bad">còn yếu</span>'}</td></tr>`)}
+    rows.push(`<tr><td><button class="wlink" data-a="word" data-i="${i}" lang="zh-Hant">${esc(showW(w))}${(n=>n&&!n.s)(noteOf(i))?' <span class="star">★</span>':''}</button></td><td>${esc(w[2])}</td><td>${esc(w[3])}</td><td>${!r?'':r[0]>=1?'<span class="chip ok">đã nắm</span>':'<span class="chip bad">còn yếu</span>'}</td></tr>`)}
   return `<header class="head"><p class="eyebrow">Band ${u.b}</p><h1>${zh(u.t)}</h1><div class="row"><button class="btn" data-a="wt" data-arg="${ui_}">Kiểm tra</button><button class="btn ghost" data-a="ulist" data-arg="">Quay lại</button></div></header>
   <section class="card"><div class="scroll"><table><thead><tr><th>Từ</th><th>Phiên âm</th><th>Nghĩa</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div></section>`}
 /* Phiên kiểm tra từ. mode: unit (học đơn vị), review (ôn đến hạn), retest (vòng 2), drill (nghe từ chọn chữ) */
@@ -265,13 +401,13 @@ function nextW(){const s=sub;s.ans=null;if(s.i>=s.q.length)return;const i=s.q[s.
 function sayW(){const s=sub;if(s&&s.type==='wt'&&s.i<s.q.length)speak([{t:WORDS[s.q[s.i]][0].split('/')[0].replace(/[（(].*?[)）]/g,''),s:'n'}]).then(ok=>{if(!ok)toast(noVoiceMsg)})}
 function vWT(){const s=sub;
   if(s.i>=s.q.length){const p=pct(s.ok,s.n);
-    return `<header class="head"><p class="eyebrow">${esc(s.title)}</p><h1>Đúng ngay lần đầu ${s.ok}/${s.n} từ (${p}%)</h1><p class="lead">${s.mode==='drill'?(p>=80?'Đạt mốc 80%. Việc này đã được đánh dấu hoàn thành.':'Chưa tới 80%. Làm lại để hoàn thành việc này.'):s.mode==='retest'?(p>=90?'Đạt mốc 90%. Đơn vị này đã vững.':'Chưa tới 90%. Các từ sai đã vào danh sách ôn, hãy ôn rồi kiểm tra lại.'):'Từ nào sai lúc đầu đã được hỏi lại ít nhất 2 lần đúng liên tiếp mới thôi, và vẫn sẽ quay lại vào ngày mai để chắc là bạn nhớ.'}</p><div class="row"><button class="btn" data-a="close">Quay lại</button></div></header>`}
+    return `<header class="head"><p class="eyebrow">${esc(s.title)}</p><h1>Đúng ngay lần đầu ${s.ok}/${s.n} từ (${p}%)</h1><p class="lead">${s.mode==='drill'?(p>=80?'Đạt mốc 80%. Đã ghi nhận kết quả.':'Chưa tới 80%. Làm lại để hoàn thành việc này.'):s.mode==='retest'?(p>=90?'Đạt mốc 90%. Đơn vị này đã vững.':'Chưa tới 90%. Các từ sai đã vào danh sách ôn, hãy ôn rồi kiểm tra lại.'):'Từ nào sai lúc đầu đã được hỏi lại ít nhất 2 lần đúng liên tiếp mới thôi, và vẫn sẽ quay lại vào ngày mai để chắc là bạn nhớ.'}</p><div class="row"><button class="btn" data-a="close">Quay lại</button></div></header>`}
   const i=s.q[s.i],w=WORDS[i],dr=s.mode==='drill',a=s.ans;
   return `<div class="study"><p class="eyebrow">${esc(s.title)} · còn ${s.q.length-s.i} từ · đúng lần đầu ${s.ok}/${s.n}</p>
    <div class="fc static">${dr?(a==null?`<p class="muted">Nghe rồi chọn đúng từ</p><button class="btn" data-a="wsay">Nghe lại</button>`:`<div class="face word" lang="zh-Hant">${esc(showW(w))}</div>`):`<div class="face word" lang="zh-Hant">${esc(showW(w))}</div>`}
     ${a!=null?`<div class="ans col"><span>${esc(w[2])}${w[1]!==w[0]?` · <span lang="zh-Hans" class="zh muted">${esc(w[1])}</span>`:''}</span><span>${esc(w[3])}</span></div>`:''}</div>
    <div class="opts ${dr?'four':''}">${s.opts.map((j,n)=>`<button class="opt ${dr?'big wd':''} ${a!=null?(j===i?'right':j===a?'wrong':''):''}" data-a="wpick" data-j="${j}" ${a!=null?'disabled':''} ${dr?'lang="zh-Hant"':''}>${dr?esc(WORDS[j][0].split('/')[0]):`<b>${n+1}</b> ${esc(WORDS[j][3])}`}</button>`).join('')}</div>
-   <div class="row center">${a==null?`<button class="btn ghost" data-a="wpick" data-j="-1">Chưa biết từ này <kbd>0</kbd></button>`:`<button class="btn" data-a="wnext">Từ tiếp <kbd>Enter</kbd></button>`}${dr?'':`<button class="btn ghost sm" data-a="wsay">Nghe đọc</button>`}<button class="btn ghost sm" data-a="close">Tạm dừng</button></div>
+   <div class="row center">${a==null?`<button class="btn ghost" data-a="wpick" data-j="-1">Chưa biết từ này <kbd>0</kbd></button>`:`<button class="btn" data-a="wnext">Từ tiếp <kbd>Enter</kbd></button>`}${dr?'':`<button class="btn ghost sm" data-a="wsay">Nghe đọc</button>`}${a!=null?`<button class="btn ghost sm" data-a="word" data-i="${i}">Giải thích từ</button>`:''}<button class="btn ghost sm" data-a="close">Tạm dừng</button></div>
    ${bar(s.i,s.q.length)}</div>`}
 /* ===== Chữ Phồn thể ===== */
 function vChars(){const due=dueCards().length,mk=MULTIC.filter(c=>isKnown(c.id)).length;
@@ -323,14 +459,15 @@ function qBlock(id,qi,q,opts,showQ,lv,ex){const key=id+'-'+qi,o=ord(key,opts.len
    ${p!=null&&ex?`<p class="expl">${esc(ex)}</p>`:''}</div>`}
 function passage(x){const g=ui.gloss[x.id];return `<div class="${x.k==='g'?'sign':'pass'}">${x.x.split('\n').map(p=>`<p>${zhDef(p)}</p>${g?`<p class="gloss" lang="zh-Hans">${esc(toSimp(p))}</p>`:''}`).join('')}</div><button class="link" data-a="gloss" data-id="${x.id}">${g?'Ẩn bản Giản thể':'Hiện bản Giản thể để đối chiếu'}</button>${vocBlock(x.voc)}`}
 function vocBlock(v){return v&&v.length?`<div class="voc"><p class="muted small"><b>Từ ít gặp trong bài:</b> ${v.map(([w,p,m])=>`<span lang="zh-Hant">${esc(w)}</span> (${esc(p)}) ${esc(m)}`).join(' · ')}</p></div>`:''}
-function vSet(){const {kind,d}=sub,st=setStat(kind,d),items=setItems(kind,d),L=kind==='l';
-  const head=`<header class="head"><p class="eyebrow">Ngày ${d} · ${L?'nghe':'đọc'} theo dạng đề</p><h1>${L?'Bài nghe':'Bài đọc'} ngày ${d}</h1>
+function vSet(){const {kind,h}=sub,d=h,st=setStat(kind,h),items=setItems(kind,h),L=kind==='l';
+  const head=`<header class="head"><p class="eyebrow">${esc(homeName(h))} · ${L?'nghe':'đọc'} theo dạng đề</p><h1>${L?'Luyện nghe':'Luyện đọc'}</h1>
    <p class="lead">${L?'Bấm Nghe, chọn đáp án rồi mới mở lời thoại. Câu hỏi được đọc sau đoạn hội thoại, giống trong phòng thi.':'Đọc bằng chữ Phồn trước. Chỉ mở bản Giản thể sau khi đã chọn đáp án.'}</p>
-   <p>${st.n?`${st.pass?'<span class="chip ok">Hoàn thành</span> ':''}Đã làm ${st.done}/${st.n} câu, đúng ${st.ok}. Cần đúng từ ${Math.ceil(st.n*.8)} câu.`:'<span class="chip mid">Chưa tính điểm</span> Cả buổi này dùng file nghe của sách mà thiết bị chưa có. Nạp file ở trang Hôm nay thì mới tính vào mốc hoàn thành; vẫn làm thử được ngay bây giờ.'}</p>
-   <div class="row">${st.done>st.ok?`<button class="btn sm" data-a="redo" data-arg="${kind+d}">Làm lại ${st.done-st.ok} câu sai</button>`:''}<button class="btn sm ghost" data-a="close">Quay lại</button></div>${L?voiceBar()+'<p id="tts-msg" class="warn" hidden></p>':''}</header>`;
+   <p class="muted small">${items.some(x=>x.src)?'Bài có nhãn "giọng thật" phát file nghe của sách 來學華語 (lời thoại xem trong sách); câu hỏi, đáp án và các bài còn lại do Claude biên soạn.':'Bài và đáp án do Claude biên soạn theo dạng đề TOCFL, không phải đề chính thức.'}</p>
+   <p>${st.n?`${st.pass?'<span class="chip ok">Hoàn thành</span> ':''}Đã làm ${st.done}/${st.n} câu, đúng ${st.ok}. Cần đúng từ ${Math.ceil(st.n*.8)} câu.`:'<span class="chip mid">Chưa tính điểm</span> Cả buổi này dùng file nghe của sách mà thiết bị chưa có. Nạp file ở trang Tổng quan thì mới tính vào mốc hoàn thành; vẫn làm thử được ngay bây giờ.'}</p>
+   <div class="row">${st.done>st.ok?`<button class="btn sm" data-a="redo" data-arg="${kind+'|'+h}">Làm lại ${st.done-st.ok} câu sai</button>`:''}<button class="btn sm ghost" data-a="close">Quay lại</button></div>${L?voiceBar()+'<p id="tts-msg" class="warn" hidden></p>':''}</header>`;
   if(L)return head+items.map((x,n)=>{const all=x.qs.every((_,i)=>S.q[x.id+'-'+i+'p']!=null),open=all||ui.shown[x.id];return `<section class="card item"><div class="row between"><h2>${n+1}. ${zh(x.t||(x.qs.length>1?'段落':'對話'))}${x.src?' <span class="chip mid">giọng thật</span>':''}</h2><button class="btn sm" data-a="play" data-id="${x.id}">Nghe</button></div>
    ${x.qs.map(([q,o,lv],i)=>qBlock(x.id,i,q,o,!!x.src&&!x.sq,lv)).join('')}
-   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Hôm nay.'}</p>${vocBlock(x.voc)}`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
+   ${x.src?`<p class="muted small">File nghe thật của sách: ${zh(x.bk)}. ${usable(x)?'Lời thoại xem trong sách.':'Thiết bị này chưa có file nghe, nên bài này chưa tính vào mốc hoàn thành. Nạp file ở trang Tổng quan.'}</p>${vocBlock(x.voc)}`:open?`<div class="script">${x.l.map(l=>`<p>${zhDef(l)}</p>`).join('')}</div>`:`<button class="link" data-a="show" data-id="${x.id}">Xem lời thoại</button>`}</section>`}).join('');
   return head+items.map((x,n)=>x.s?`<section class="card item"><h2>${n+1}. ${zh('選詞填空')}</h2>${qBlock(x.id,0,x.s,x.o,true)}</section>`:`<section class="card item"><h2>${n+1}. ${zh(x.t)}</h2>${passage(x)}${x.qs.map(([q,o,lv,ex],i)=>qBlock(x.id,i,q,o,true,lv,ex)).join('')}</section>`).join('')}
 
 /* ===== Thi thử Band A ===== */
@@ -356,7 +493,11 @@ function vMockHome(){const h=S.hist.filter(x=>x.k==='A');
    <ul class="notes"><li>Phần nghe đi một chiều, không quay lại câu trước. Mỗi câu được nghe tối đa 2 lần.</li><li>Ở hai phần nghe đầu, đáp án chỉ được đọc lên, không hiện chữ, giống đề thật.</li><li>Hình trong đề thật là tranh vẽ. Ở đây dùng biểu tượng thay cho tranh, và giọng đọc là giọng máy.</li><li>Đề do Claude soạn theo khung đề chính thức, không phải đề của Ủy ban TOCFL. Số câu từng phần có thể lệch đôi chút so với đề thật.</li></ul>
    <div class="row"><button class="btn" data-a="mock">Bắt đầu thi thử Band A</button></div></section>
   ${h.length?`<section class="card"><h2>Kết quả đã làm</h2><div class="scroll"><table><thead><tr><th>Ngày</th><th>Nghe</th><th>Đọc</th><th>Tổng</th></tr></thead><tbody>${h.slice().reverse().map(x=>`<tr><td>${esc(x.d)}</td><td>${x.L}/50</td><td>${x.R}/50</td><td><b>${x.L+x.R}/100</b></td></tr>`).join('')}</tbody></table></div></section>`:''}
-  <section class="card"><h2>Band B và Band C</h2><p>Hai bài thi thử này chưa có trong web. Ở các ngày làm đề của chặng B và C, hãy dùng đề mẫu chính thức (模擬試題) trên trang của Ủy ban TOCFL, có file nghe do người thật đọc. Đường dẫn ở mục <a href="#cam-nang">Cẩm nang kỳ thi</a>.</p></section>`}
+  <section class="card"><h2>Band B và Band C: đề mẫu chính thức</h2><p>Hai bài thi thử này chưa có trong web. Khi thấy mình đã sẵn sàng, hãy làm đề mẫu chính thức (模擬試題) trên trang của Ủy ban TOCFL, có file nghe do người thật đọc (đường dẫn ở mục <a href="#cam-nang">Cẩm nang kỳ thi</a>), rồi nhập số câu đúng vào đây để tự theo dõi. Mốc gợi ý: mỗi phần từ 35/50.</p>
+   ${taskList(Object.keys(Object.assign({B1:1,C1:1},S.ex)).sort().map(id=>{const e=S.ex[id]||{},ok=e.L!=null&&e.R!=null;return{x:`Đề mẫu Band ${esc(id[0])}${id!=='B1'&&id!=='C1'?' · lần '+esc(id.slice(1)):''}`,done:ok&&e.L>=35&&e.R>=35,p:ok?`Nghe ${e.L}/50, đọc ${e.R}/50.`:'Chưa nhập điểm.',pc:ok?pct(Math.min(e.L,e.R),35):0}}))}
+   <div class="row">${['B1','C1'].map(id=>`<span class="muted small">Band ${id[0]}:</span><label class="fld inl" for="ex-${id}-L">Nghe<input type="number" min="0" max="50" id="ex-${id}-L" data-c="ex" data-id="${id}" data-f="L" value="${(S.ex[id]||{}).L??''}"></label><label class="fld inl" for="ex-${id}-R">Đọc<input type="number" min="0" max="50" id="ex-${id}-R" data-c="ex" data-id="${id}" data-f="R" value="${(S.ex[id]||{}).R??''}"></label>`).join('')}</div></section>
+  <section class="card"><h2>Ngày thi (tuỳ chọn)</h2><label class="fld" for="in-exam">Nếu đã đăng ký, nhập ngày thi để biết còn bao lâu<input type="date" id="in-exam" value="${esc(S.exam)}" data-c="exam"></label>
+   <p class="muted small">${S.exam?`Còn ${Math.max(0,dayOf(S.exam)-today())} ngày đến kỳ thi. `:''}Web không đặt lịch học theo ngày thi; con số này chỉ để bạn tự cân đối.</p></section>`}
 const fmt=s=>{s=Math.max(0,s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
 let tick=null;
 function startTimer(){clearInterval(tick);tick=setInterval(()=>{if(!sub||sub.type!=='mock'){clearInterval(tick);return}const left=Math.round((sub.end-Date.now())/1000),el=$('#timer');if(el)el.textContent=fmt(left);if(left<=0){if(sub.stage==='L'){stopSpeak();sub.stage='mid';render()}else if(sub.stage==='R')finishMock()}},500)}
@@ -415,8 +556,8 @@ function vGuide(){const A=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">
    <tr><td>B</td><td>${zh('對話、段落')}</td><td>${zh('選詞填空、閱讀理解')}</td></tr>
    <tr><td>C</td><td>${zh('對話、段落')}</td><td>${zh('選詞填空、閱讀理解')}</td></tr></tbody></table></div>
    <ul class="notes"><li>Thi một band, kết quả xếp vào một trong hai cấp của band đó. Mục tiêu C1 hoặc C2 nghĩa là đăng ký Band C.</li><li>Ở Việt Nam, bài thi tổ chức trên máy tính và thí sinh được chọn đề chữ Phồn hoặc chữ Giản. Bạn đã chọn Phồn thể, nên khi đăng ký nhớ chọn đúng.</li><li>Ở Đài Loan, bài nghe đọc hiện là dạng thích ứng (CAT): không chọn band, câu sau khó hay dễ tuỳ câu trước.</li><li>Lịch thi và điểm thi tại Việt Nam do Phòng Giáo dục, Văn phòng Kinh tế và Văn hoá Đài Bắc công bố theo từng năm. Đăng ký trực tuyến, chọn khu vực VIET NAM.</li></ul></section>
-  <section class="card"><h2>Từ HSK 6 sang TOCFL: khoảng cách nằm ở đâu</h2><ul class="notes"><li><b>Chữ.</b> Khoảng một phần ba số chữ thường dùng có dạng Phồn khác dạng Giản. Mục Chữ Phồn thể gom ${ALLC.length} chữ hay gặp nhất, đủ cho Band A và B. Lên Band C sẽ gặp thêm chữ hiếm, học qua bài đọc.</li><li><b>Từ.</b> HSK 6 cũ khoảng 5.000 từ, Band C cần khoảng 8.000 từ, lại có nhiều từ riêng của Đài Loan. Mục Từ vựng TOCFL chứa toàn bộ ${WORDS.length} từ của bảng từ chính thức bản 2023, chia theo ngày.</li><li><b>Nghe.</b> Giọng, tốc độ và cách dùng từ khác băng HSK. Cần nghe nguồn Đài Loan mỗi ngày.</li><li><b>Thời gian.</b> Hơn hai tháng với 5 đến 6 giờ mỗi ngày là đủ để chắc Band B và có cơ hội thật ở Level 5. Level 6 đòi hỏi vốn đọc rộng, nên coi đó là mục tiêu vươn tới.</li></ul></section>
-  <section class="card"><h2>Nguồn dữ liệu của web</h2><ul class="notes"><li>Bảng từ: bảng từ TOCFL bản 2023 của Ủy ban TOCFL, lấy qua kho ${A('https://github.com/ivankra/tocfl','ivankra/tocfl')}.</li><li>Nghĩa tiếng Việt: từ điển mở ${A('https://github.com/ph0ngp/CVDICT','CVDICT')} của Phong Phan, giấy phép CC BY-SA 4.0, được chọn nghĩa tự động.</li><li>Ngày 1 đến 4 đi theo bộ sách ${zh('來學華語')} quyển 1 đến 3 của Ủy ban Sự vụ Cộng đồng người Hoa hải ngoại. Web không chứa bài khoá hay file nghe của sách: file nghe do bạn tự nạp vào máy, câu hỏi do Claude soạn.</li></ul></section>
+  <section class="card"><h2>Từ HSK 6 sang TOCFL: khoảng cách nằm ở đâu</h2><ul class="notes"><li><b>Chữ.</b> Khoảng một phần ba số chữ thường dùng có dạng Phồn khác dạng Giản. Mục Chữ Phồn thể gom ${ALLC.length} chữ hay gặp nhất, đủ cho Band A và B. Lên Band C sẽ gặp thêm chữ hiếm, học qua bài đọc.</li><li><b>Từ.</b> HSK 6 cũ khoảng 5.000 từ, Band C cần khoảng 8.000 từ, lại có nhiều từ riêng của Đài Loan. Mục Từ vựng TOCFL chứa toàn bộ ${WORDS.length} từ của bảng từ chính thức bản 2023, chia theo sách và bài.</li><li><b>Nghe.</b> Giọng, tốc độ và cách dùng từ khác băng HSK. Nên nghe nguồn Đài Loan đều đặn, mỗi lần một ít.</li><li><b>Nhịp học.</b> Học chắc từng bài quan trọng hơn học nhanh. Bài nào chưa đạt mốc thì cứ làm lại; từ sai sẽ tự quay lại theo lịch ôn. Level 6 đòi hỏi vốn đọc rộng, nên coi đó là mục tiêu vươn tới.</li></ul></section>
+  <section class="card"><h2>Nguồn dữ liệu của web</h2><ul class="notes"><li>Bảng từ: bảng từ TOCFL bản 2023 của Ủy ban TOCFL, lấy qua kho ${A('https://github.com/ivankra/tocfl','ivankra/tocfl')}.</li><li>Nghĩa tiếng Việt: từ điển mở ${A('https://github.com/ph0ngp/CVDICT','CVDICT')} của Phong Phan, giấy phép CC BY-SA 4.0, được chọn nghĩa tự động.</li><li>Mục Học theo sách đi theo bộ ${zh('來學華語')} quyển 1 đến 6 của Ủy ban Sự vụ Cộng đồng người Hoa hải ngoại. Web không chứa bài khoá hay file nghe của sách: file nghe do bạn tự nạp vào máy, câu hỏi do Claude soạn.</li></ul></section>
   <section class="card"><h2>Nguồn chính thức</h2><ul class="links">
    <li>${A('https://tocfl.edu.tw/','Ủy ban TOCFL (華測會)')}<span>Vào 學習資源 để tải đề mẫu 模擬試題 từng band kèm file nghe, và bảng từ vựng theo cấp.</span></li>
    <li>${A('https://tocfl.edu.tw/OS/','Hệ thống đăng ký thi')}<span>Chọn Test area là VIET NAM để xem các đợt thi trong nước.</span></li>
@@ -424,7 +565,7 @@ function vGuide(){const A=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">
   <section class="card"><h2>Từ điển và tài liệu đọc, nghe</h2><ul class="links">
    <li>${A('https://www.moedict.tw/','萌典')}<span>Từ điển Bộ Giáo dục Đài Loan, có chú âm, phát âm chuẩn 國語 và thứ tự nét.</span></li>
    <li>${A('https://dict.revised.moe.edu.tw/','教育部重編國語辭典')}<span>Tra thành ngữ và từ văn viết cho Band C.</span></li>
-   <li>${A('https://www.mdnkids.com/','國語日報')}<span>Báo thiếu nhi, câu ngắn, hợp với mười ngày đầu làm quen chữ.</span></li>
+   <li>${A('https://www.mdnkids.com/','國語日報')}<span>Báo thiếu nhi, câu ngắn, hợp với giai đoạn mới làm quen chữ Phồn.</span></li>
    <li>${A('https://news.pts.org.tw/','公視新聞網')}<span>Tin tức truyền hình công, có bài viết kèm video. Dùng cho Band B và C.</span></li>
    <li>${A('https://www.twreporter.org/','報導者')}<span>Phóng sự điều tra dài, văn phong gần với bài đọc Band C.</span></li>
    <li>${A('https://www.cw.com.tw/','天下雜誌')}<span>Kinh tế, xã hội, giáo dục. Đọc phần bình luận để quen cách lập luận.</span></li></ul></section>`}
@@ -434,7 +575,7 @@ const dtime=t=>!t?'chưa vào lần nào':new Date(t).toLocaleString('vi-VN',{da
 function vAccount(){
   if(!API)return `<header class="head"><h1>Tài khoản</h1><p class="lead">Phần đồng bộ chưa được bật.</p></header>
    <section class="card"><h2>Chưa có máy chủ</h2><p>Web đang chạy ở chế độ chỉ lưu trên máy: học vẫn đủ, nhưng tiến độ không đi theo bạn sang máy khác. Muốn bật đồng bộ thì dựng máy chủ theo <code>server/HUONG-DAN.md</code> trong kho, rồi dán địa chỉ Worker vào file <code>config.js</code>.</p>
-   <p class="muted small">Trong lúc chờ, dùng nút Tải file sao lưu ở trang Hôm nay để chuyển tiến độ sang máy khác.</p></section>`;
+   <p class="muted small">Trong lúc chờ, dùng nút Tải file sao lưu ở trang Tổng quan để chuyển tiến độ sang máy khác.</p></section>`;
   if(!AU)return `<header class="head"><h1>Đăng nhập</h1><p class="lead">Nhập mã và mật khẩu giáo viên đã cấp. Đăng nhập rồi thì tiến độ tự đi theo bạn giữa điện thoại và máy tính.</p></header>
    <section class="card" style="max-width:26rem"><h2>Mã học viên</h2>
     <label class="fld" for="in-code">Mã<input id="in-code" autocomplete="username" spellcheck="false" placeholder="HP-____-____" value=""></label>
@@ -443,12 +584,12 @@ function vAccount(){
     <div class="row"><button class="btn" data-a="login">Đăng nhập</button></div>
     <p class="muted small">Không phân biệt chữ hoa chữ thường. Chưa có mã thì nhắn giáo viên; web không tự mở tài khoản.</p></section>
    <section class="card"><h2>Chưa đăng nhập cũng học được</h2><p>Mọi bài học đều mở. Chỉ khác là tiến độ nằm riêng trên máy này, và giáo viên không thấy được.</p></section>`;
-  const dd=DAYS.filter((_,k)=>dayDone(k)).length;
+  const dd=lessonsDone(),NL=Object.keys(LESSONS).length;
   return `<header class="head"><p class="eyebrow">${esc(AU.code)}</p><h1>${esc(AU.name||'Tài khoản của bạn')}</h1>
    <p class="lead">Tiến độ được gửi lên máy chủ sau mỗi thay đổi, và tải về mỗi lần bạn mở web. Cứ đăng nhập cùng mã này ở máy khác là học tiếp đúng chỗ đang dở.</p></header>
   <section class="tiles">
    <div class="tile"><span class="num">${knownWords()}<small>/${WORDS.length}</small></span><span class="lab">từ đã nắm</span></div>
-   <div class="tile"><span class="num">${dd}<small>/${ND}</small></span><span class="lab">ngày đã hoàn thành</span></div>
+   <div class="tile"><span class="num">${dd}<small>/${NL}</small></span><span class="lab">bài đã hoàn thành</span></div>
    <div class="tile ${syncState==='err'?'attn':''}"><span class="num" style="font-size:1.1rem">${syncState==='ok'?'Đã đồng bộ':syncState==='err'?'Chưa gửi được':'Đang gửi'}</span><span class="lab">${S.t?'lần cuối '+dtime(S.t):'chưa có gì'}</span></div>
   </section>
   <section class="card"><h2>Thiết bị này</h2><p>Mã <b>${esc(AU.code)}</b>. Đăng xuất chỉ tháo mã khỏi máy này, tiến độ trên máy chủ vẫn còn nguyên.</p>
@@ -494,23 +635,31 @@ function vAdmin(){
   </section>
   <section class="card"><div class="row between"><h2>Danh sách ${L.length} tài khoản</h2><button class="btn sm ghost" data-a="admload">Tải lại</button></div>
    ${adm.msg?`<p class="warn">${esc(adm.msg)}</p>`:''}
-   <div class="scrollx"><table class="tb"><thead><tr><th>Tên</th><th>Mã</th><th>Từ đã nắm</th><th>Ngày xong</th><th>Lượt</th><th>Lần cuối</th><th></th></tr></thead>
+   <div class="scrollx"><table class="tb"><thead><tr><th>Tên</th><th>Mã</th><th>Từ đã nắm</th><th>Bài xong</th><th>Lượt</th><th>Lần cuối</th><th></th></tr></thead>
    <tbody>${L.map(a=>`<tr class="${a.active?'':'off'}"><td>${esc(a.name||'—')}</td><td><code>${esc(a.code)}</code></td>
     <td>${a.words??0}</td><td>${a.days??0}</td><td>${a.visits}</td><td class="small">${dtime(a.last_seen)}</td>
     <td class="row nowrap"><button class="btn sm ghost" data-a="admreset" data-code="${esc(a.code)}">Đổi mật khẩu</button>
      <button class="btn sm ghost" data-a="admtoggle" data-code="${esc(a.code)}" data-on="${a.active?1:0}">${a.active?'Tạm dừng':'Mở lại'}</button>
      <button class="btn sm ghost" data-a="admdel" data-code="${esc(a.code)}">Xoá</button></td></tr>`).join('')}</tbody></table></div>
-   <p class="muted small">"Từ đã nắm" và "Ngày xong" do web của học viên gửi lên mỗi lần đồng bộ. Tài khoản tạm dừng thì không đăng nhập được nhưng tiến độ vẫn giữ.</p></section>
+   <p class="muted small">"Từ đã nắm" và "Bài xong" (số bài đạt mọi mốc) do web của học viên gửi lên mỗi lần đồng bộ. Tài khoản tạm dừng thì không đăng nhập được nhưng tiến độ vẫn giữ.</p></section>
   <section class="card"><div class="row"><button class="btn sm ghost" data-a="admout">Thoát trang giáo viên trên máy này</button></div></section>`}
 
 /* ===== Sự kiện ===== */
 const ACT={
- day(el){ui.day=+el.dataset.d;render()},
+
  wt(el){const k=+el.dataset.arg,u=UNITS[k],ids=[];for(let i=u.a;i<u.z;i++){const r=wr(i);if(!r||r[0]<1)ids.push(i)}
    if(!ids.length){ui.unit=k;location.hash='tu-vung';render();toast('Bạn đã nắm hết từ của đơn vị này. Đây là danh sách để xem lại.');return}startWT(ids,u.t,'unit',k)},
  wreview(){startWT(shuffle(dueWords()).slice(0,300),'Ôn từ đến hạn','review',null)},
  retest(el){const k=+el.dataset.arg,u=UNITS[k];startWT(shuffle([...Array(u.z-u.a).keys()].map(i=>i+u.a)),'Vòng 2 · '+u.t,'retest',k)},
- drill(el){const d=+el.dataset.arg,x=DAYS[d-1],u=UNITS[x.u];startWT(shuffle([...Array(u.z-u.a).keys()].map(i=>i+u.a)).slice(0,30),'Nghe từ, chọn chữ · ngày '+d,'drill',x.u,{day:d})},
+ drill(el){const k=+el.dataset.arg,u=UNITS[k];startWT(shuffle([...Array(u.z-u.a).keys()].map(i=>i+u.a)).slice(0,30),'Nghe từ, chọn chữ · '+u.t,'drill',k)},
+ lwt(el){const k=el.dataset.arg,L=LESSONS[k],ids=[];for(let i=L.a;i<L.z;i++){const r=wr(i);if(!r||r[0]<1)ids.push(i)}
+   if(!ids.length){toast('Bạn đã nắm hết từ của bài này. Bấm "Ôn lại cả bài" nếu muốn luyện thêm.');return}startWT(ids,homeName(k),'unit',L.u)},
+ lall(el){const L=LESSONS[el.dataset.arg];startWT(shuffle([...Array(L.z-L.a).keys()].map(i=>i+L.a)),'Ôn lại cả bài · '+homeName(L.k),'review',L.u)},
+ ldrill(el){const L=LESSONS[el.dataset.arg];startWT(shuffle([...Array(L.z-L.a).keys()].map(i=>i+L.a)).slice(0,30),'Nghe từ, chọn chữ · '+homeName(L.k),'drill',L.u,{dk:L.k})},
+ weak(){startWT(shuffle(weakWords()).slice(0,300),'Ôn từ còn yếu','review',null)},
+ tab(el){ui.tab[el.dataset.k]=el.dataset.t;render()},
+ word(el){ui.wd=+el.dataset.i;renderWD()},
+ wdclose(){ui.wd=null;renderWD()},
  ulist(el){ui.unit=el.dataset.arg===''?null:+el.dataset.arg;if(sub)sub=null;if(route()!=='tu-vung')location.hash='tu-vung';render();scrollTo(0,0)},
  wsay(){sayW()},
  wpick(el){const s=sub;if(!s||s.type!=='wt'||s.ans!=null)return;const cur=s.q[s.i],j=+el.dataset.j,ok=j===cur;
@@ -518,10 +667,10 @@ const ACT={
    if(s.mode!=='drill'){gradeW(cur,ok);if(!ok){s.need[cur]=2;s.q.push(cur)}else if(s.need[cur]>1){s.need[cur]--;s.q.push(cur)}}
    s.ans=j;render();if(ok)setTimeout(()=>{if(sub===s&&s.ans===j&&s.q[s.i]===cur)ACT.wnext()},s.mode==='drill'?900:600)},
  wnext(){const s=sub;if(!s||s.type!=='wt'||s.ans==null)return;s.i++;nextW();
-   if(s.i>=s.q.length){const p=pct(s.ok,s.n);const uid=s.u!=null?UNITS[s.u].id:null;if(s.mode==='retest'){S.rt[uid]=p;save()}if(s.mode==='drill'){S.dr[uid]=Math.max(p,S.dr[uid]||0);save()}}
+   if(s.i>=s.q.length){const p=pct(s.ok,s.n);const uid=s.u!=null?UNITS[s.u].id:null;if(s.mode==='retest'){S.rt[uid]=p;save()}if(s.mode==='drill'){const dk=s.dk||uid;S.dr[dk]=Math.max(p,S.dr[dk]||0);save()}}
    render();if(s.mode==='drill'&&s.i<s.q.length)sayW()},
- set(el){const a=el.dataset.arg;sub={type:'set',kind:a[0],d:+a.slice(1)};render();scrollTo(0,0)},
- redo(el){const a=el.dataset.arg;setItems(a[0],+a.slice(1)).forEach(x=>(x.qs||[0]).forEach((_,i)=>{const k=x.id+'-'+i;if(S.q[k+'p']!=null&&S.q[k+'p']!==0){delete S.q[k+'p'];delete ORD[k]}}));save();render()},
+ set(el){const [kind,h]=el.dataset.arg.split('|');sub={type:'set',kind,h};render();scrollTo(0,0)},
+ redo(el){const [kind,h]=el.dataset.arg.split('|');setItems(kind,h).forEach(x=>(x.qs||[0]).forEach((_,i)=>{const k=x.id+'-'+i;if(S.q[k+'p']!=null&&S.q[k+'p']!==0){delete S.q[k+'p'];delete ORD[k]}}));save();render()},
  review(){startStudy(dueCards(),'Ôn thẻ đến hạn')},
  study(el){const d=el.dataset.deck;d==='multi'?startStudy(MULTIC,'Một Giản, nhiều Phồn'):d==='vocab'?startStudy(VOCABC,'Từ riêng Đài Loan'):startStudy(DECKS[+d].cards,DECKS[+d].name)},
  quiz(el){startQuiz(DECKS[+el.dataset.deck])},
@@ -537,13 +686,14 @@ const ACT={
  export(){const blob=new Blob([JSON.stringify(S)],{type:'application/json'}),u=URL.createObjectURL(blob),l=document.createElement('a');l.href=u;l.download='hoc-phon-tien-do-'+isoOf(today())+'.json';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Đã tạo file sao lưu. Xem trong thư mục tải về.')},
  async install(){if(!installEvt)return;installEvt.prompt();try{await installEvt.userChoice}catch(e){}installEvt=null;showInstall()},
  async play(el){const x=LISTEN.find(i=>i.id===el.dataset.id);
-   if(x.src){const ok=await playTrack(x);if(!ok)toast('Chưa có file nghe của sách trên thiết bị này. Vào trang Hôm nay, mục File nghe của sách, để nạp.');return}
+   if(x.src){const ok=await playTrack(x);if(!ok)toast('Chưa có file nghe của sách trên thiết bị này. Vào trang Tổng quan, mục File nghe của sách, để nạp.');return}
    stopTrack();const L=parseLines(x.l);x.qs.forEach(([q],i)=>L.push({t:(x.qs.length>1?`第${'一二三'[i]}題，`:'問題：')+q,s:'n'}));
    const ok=await speak(L);if(!ok){const m=$('#tts-msg');if(m){m.hidden=false;m.textContent=noVoiceMsg}}},
  show(el){ui.shown[el.dataset.id]=1;render()},
  gloss(el){ui.gloss[el.dataset.id]=!ui.gloss[el.dataset.id];render()},
- def(el){const r=lookupWord(el.dataset.t);ui.def=r?{w:r.w,py:r.py,vi:r.vi}:{w:el.dataset.t[0],py:'',vi:'Chưa có trong từ điển.'};renderDef()},
+ def(el){const r=lookupWord(el.dataset.t);ui.def=r?{w:r.w,py:r.py,vi:r.vi,i:WIDX.get(r.w)}:{w:el.dataset.t[0],py:'',vi:'Chưa có trong từ điển.'};renderDef()},
  defclose(){ui.def=null;renderDef()},
+ defmore(el){ui.def=null;renderDef();ACT.word(el)},
  ans(el){const k=el.dataset.k;S.q[k+'p']=+el.dataset.o;save();const y=scrollY;render();scrollTo(0,y)},
  mock(){sub=buildMock();render();scrollTo(0,0)},
  async mtest(){const ok=await speak([{t:'歡迎參加華語文能力測驗。',s:'n'},{t:'你好，今天天氣很好。',s:'f'},{t:'是啊，我們出去走走吧。',s:'m'}]);const m=$('#tts-msg');if(m&&!ok){m.hidden=false;m.textContent=noVoiceMsg}},
@@ -589,16 +739,16 @@ const ACT={
 const admText=()=>adm.created.map(a=>`${a.name?a.name+' — ':''}mã ${a.code} · mật khẩu ${a.pw}`).join('\n');
 function toast(t){const el=$('#toast');el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,6000)}
 function renderDef(){const el=$('#def');if(!el)return;const d=ui.def;if(!d){el.hidden=true;return}
-  el.innerHTML=`<div class="def-row"><b lang="zh-Hant" class="def-w">${esc(d.w)}</b>${d.py?`<span class="def-py">${esc(d.py)}</span>`:''}</div><p class="def-vi">${esc(d.vi)}</p><button class="btn ghost sm" data-a="defclose">Đóng</button>`;el.hidden=false}
+  el.innerHTML=`<div class="def-row"><b lang="zh-Hant" class="def-w">${esc(d.w)}</b>${d.py?`<span class="def-py">${esc(d.py)}</span>`:''}</div><p class="def-vi">${esc(d.vi)}</p><div class="row">${d.i!=null?`<button class="btn sm" data-a="defmore" data-i="${d.i}">Xem giải thích</button>`:''}<button class="btn ghost sm" data-a="defclose">Đóng</button></div>`;el.hidden=false}
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||!el.dataset.a||el.disabled)return;if(el.tagName==='INPUT')return;const f=ACT[el.dataset.a];if(f)f(el)});
-document.addEventListener('change',e=>{const el=e.target;if(el.dataset.a==='task')return ACT.task(el);const c=el.dataset.c;if(!c||c==='vq')return;
+document.addEventListener('change',e=>{const el=e.target;if(el.dataset.a==='task')return ACT.task(el);const c=el.dataset.c;if(!c||c==='vq'||c==='gq')return;
   if(c==='aud'){const fs=[...el.files];if(!fs.length)return;const msg=t=>{const m=$('#aud-msg');if(m)m.textContent=t};msg('Đang đọc file, đừng tắt trang…');
     audImport(fs,msg).then(n=>{render();toast(n?`Đã nạp ${n} track nghe của sách.`:'Không tìm thấy track phù hợp trong file đã chọn.')}).catch(()=>{render();toast('Không đọc được file này. Hãy thử lại với file zip mình gửi.')});return}
   if(c==='import'){const f=el.files&&el.files[0];if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!d||typeof d!=='object'||typeof d.srs!=='object'||!d.start)throw 0;S=normalize(d);save();render();toast('Đã nhập tiến độ từ file sao lưu.')}).catch(()=>toast('File này không phải file sao lưu của web. Hãy chọn file .json đã tải từ nút Tải file sao lưu.'));return}
   if(c==='ex'){const v=el.value===''?null:Math.max(0,Math.min(50,+el.value)),e=S.ex[el.dataset.id]||(S.ex[el.dataset.id]={});if(v==null)delete e[el.dataset.f];else e[el.dataset.f]=v;save();render();return}
-  if(c==='start'){if(el.value){S.start=el.value;ui.day=null}}else if(c==='exam')S.exam=el.value;else if(c==='rate'){S.rate=+el.value;const au=$('#pl-audio');if(au)au.playbackRate=S.rate}else if(c==='voice')S.voice=el.value;save();if(c==='start'||c==='exam')render()});
-document.addEventListener('input',e=>{if(e.target.dataset.c==='vq'){ui.vq=e.target.value;const f=ui.vq.trim().toLowerCase();document.querySelectorAll('#vtab tbody tr').forEach(tr=>tr.hidden=!!f&&!tr.textContent.toLowerCase().includes(f))}});
-document.addEventListener('keydown',e=>{if(sub&&sub.type==='wt'&&sub.i<sub.q.length&&!e.target.closest('input,select')){const s=sub;
+  if(c==='start'){if(el.value)S.start=el.value}else if(c==='exam')S.exam=el.value;else if(c==='rate'){S.rate=+el.value;const au=$('#pl-audio');if(au)au.playbackRate=S.rate}else if(c==='voice')S.voice=el.value;save();if(c==='start'||c==='exam')render()});
+document.addEventListener('input',e=>{if(e.target.dataset.c==='gq'){ui.gq=e.target.value;filterGram();return}if(e.target.dataset.c==='vq'){ui.vq=e.target.value;const f=ui.vq.trim().toLowerCase();document.querySelectorAll('#vtab tbody tr').forEach(tr=>tr.hidden=!!f&&!tr.textContent.toLowerCase().includes(f))}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(ui.wd!=null||ui.def)){ui.wd=null;ui.def=null;renderWD();renderDef();return}if(ui.wd!=null)return;if(sub&&sub.type==='wt'&&sub.i<sub.q.length&&!e.target.closest('input,select')){const s=sub;
     if(s.ans==null&&/^[1-4]$/.test(e.key)&&s.opts[+e.key-1]!=null){e.preventDefault();ACT.wpick({dataset:{j:s.opts[+e.key-1]}})}
     else if(s.ans==null&&e.key==='0'){e.preventDefault();ACT.wpick({dataset:{j:-1}})}
     else if(s.ans!=null&&(e.key==='Enter'||e.key===' ')){e.preventDefault();ACT.wnext()}return}
